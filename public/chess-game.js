@@ -1,2345 +1,584 @@
-// ==========================================
-// CHESS GAME - COMPLETE IMPLEMENTATION
-// ==========================================
-
-class ChessGame {
+﻿class CandyCrushGame {
   constructor(containerId) {
     this.container = document.getElementById(containerId);
-    this.board = [];
-    this.selectedSquare = null;
-    this.validMoves = [];
-    this.moveHistory = [];
-    this.currentPlayer = 'white'; // 'white' or 'black'
-    this.gameStatus = 'playing'; // 'playing', 'checkmate', 'stalemate'
-    
-    // Piece representations
-    this.pieces = {
-      'wK': '♔', 'wQ': '♕', 'wR': '♖', 'wB': '♗', 'wN': '♘', 'wp': '♙',
-      'bK': '♚', 'bQ': '♛', 'bR': '♜', 'bB': '♝', 'bN': '♞', 'bp': '♟'
+    if (!this.container) {
+      throw new Error('Candy crush container not found.');
+    }
+
+    this.rows = 8;
+    this.cols = 8;
+    this.level = 1;
+    this.maxLevel = 5;
+    this.gameWon = false;
+    this.score = 0;
+    this.movesLeft = this.getMovesForLevel(this.level);
+    this.selected = null;
+    this.message = 'Level 1: easy start!';
+    this.isBusy = false;
+    this.crushingCells = [];
+    this.freshCells = [];
+    this.effects = [];
+    this.praiseText = '';
+    this.starCount = 0;
+    this.rewardState = null;
+    this.soundEnabled = true;
+    this.audioContext = null;
+    this.boardObstacles = [];
+
+    this.candyTypes = this.getCandyPool();
+    this.colorMap = {
+      '🍒': '#ff5c8a',
+      '🍋': '#ffd857',
+      '🍇': '#8f7cff',
+      '🥝': '#77e37a',
+      '🫐': '#5bd5ff',
+      '🍊': '#ff9f43'
     };
-    
+
+    this.board = [];
     this.init();
   }
-  
+
   init() {
-    this.setupBoard();
+    this.prepareLevelObstacles();
+    this.fillBoard();
     this.render();
   }
-  
-  setupBoard() {
-    // Initialize 8x8 board
-    this.board = Array(8).fill(null).map(() => Array(8).fill(null));
-    
-    // Setup pawns
-    for (let i = 0; i < 8; i++) {
-      this.board[1][i] = 'wp'; // White pawns
-      this.board[6][i] = 'bp'; // Black pawns
-    }
-    
-    // Setup pieces - White (row 0)
-    this.board[0][0] = 'wR'; this.board[0][7] = 'wR';
-    this.board[0][1] = 'wN'; this.board[0][6] = 'wN';
-    this.board[0][2] = 'wB'; this.board[0][5] = 'wB';
-    this.board[0][3] = 'wQ';
-    this.board[0][4] = 'wK';
-    
-    // Setup pieces - Black (row 7)
-    this.board[7][0] = 'bR'; this.board[7][7] = 'bR';
-    this.board[7][1] = 'bN'; this.board[7][6] = 'bN';
-    this.board[7][2] = 'bB'; this.board[7][5] = 'bB';
-    this.board[7][3] = 'bQ';
-    this.board[7][4] = 'bK';
+
+  prepareLevelObstacles() {
+    this.boardObstacles = Array.from({ length: this.rows }, () => Array(this.cols).fill(null));
   }
-  
+
+  getMovesForLevel(level) {
+    const moves = [14, 13, 11, 10, 9];
+    return moves[level - 1] || 9;
+  }
+
+  getTargetForLevel(level) {
+    const targets = [90, 180, 280, 400, 560];
+    return targets[level - 1] || 560;
+  }
+
+  getCandyPool() {
+    const pools = [
+      ['🍒', '🍋', '🍇'],
+      ['🍒', '🍋', '🍇', '🥝'],
+      ['🍒', '🍋', '🍇', '🥝', '🫐'],
+      ['🍒', '🍋', '🍇', '🥝', '🫐', '🍊'],
+      ['🍒', '🍋', '🍇', '🥝', '🫐', '🍊']
+    ];
+    return pools[this.level - 1] || pools[pools.length - 1];
+  }
+
+  getLevelLabel() {
+    const labels = ['Very Easy', 'Easy', 'Steady', 'Tricky', 'Challenging'];
+    return labels[this.level - 1] || 'Challenging';
+  }
+
+  getRandomCandy() {
+    this.candyTypes = this.getCandyPool();
+    return this.candyTypes[Math.floor(Math.random() * this.candyTypes.length)];
+  }
+
+  fillBoard() {
+    this.board = Array.from({ length: this.rows }, () => Array(this.cols).fill(null));
+
+    for (let row = 0; row < this.rows; row++) {
+      for (let col = 0; col < this.cols; col++) {
+        let candy;
+        do {
+          candy = this.getRandomCandy();
+        } while (
+          (col >= 2 && this.board[row][col - 1] === candy && this.board[row][col - 2] === candy) ||
+          (row >= 2 && this.board[row - 1][col] === candy && this.board[row - 2][col] === candy)
+        );
+
+        this.board[row][col] = candy;
+      }
+    }
+  }
+
   render() {
     this.container.innerHTML = '';
-    
-    // Create board container
-    const boardContainer = document.createElement('div');
-    boardContainer.className = 'chess-board-container';
-    
-    // Create board
+
+    const shell = document.createElement('div');
+    shell.className = 'candy-crush-shell';
+
+    const topBar = document.createElement('div');
+    topBar.className = 'candy-topbar';
+    topBar.innerHTML = `
+      <div class="candy-score-box">
+        <span class="candy-label">Level</span>
+        <strong>${this.level}/${this.maxLevel}</strong>
+      </div>
+      <div class="candy-score-box">
+        <span class="candy-label">Target</span>
+        <strong>${this.getTargetForLevel(this.level)}</strong>
+      </div>
+      <div class="candy-score-box">
+        <span class="candy-label">Score</span>
+        <strong>${this.score}</strong>
+      </div>
+      <div class="candy-score-box">
+        <span class="candy-label">Moves</span>
+        <strong>${this.movesLeft}</strong>
+      </div>
+    `;
+
+    const status = document.createElement('div');
+    status.className = 'candy-status';
+    status.textContent = this.message;
+
+    if (this.rewardState) {
+      const reward = document.createElement('div');
+      reward.className = `reward-banner ${this.rewardState.tone}`;
+      reward.innerHTML = `
+        <strong>${this.rewardState.title}</strong>
+        <div class="reward-stars">
+          <span>★</span><span>★</span><span>★</span>
+        </div>
+        <small>${this.rewardState.subtitle}</small>
+      `;
+      shell.appendChild(reward);
+    }
+
     const board = document.createElement('div');
-    board.className = 'chess-board';
-    
-    for (let row = 0; row < 8; row++) {
-      for (let col = 0; col < 8; col++) {
-        const square = document.createElement('div');
-        const isLight = (row + col) % 2 === 0;
-        square.className = `chess-square ${isLight ? 'light' : 'dark'}`;
-        
-        // Highlight selected square
-        if (this.selectedSquare && this.selectedSquare.row === row && this.selectedSquare.col === col) {
-          square.classList.add('selected');
+    board.className = 'candy-board';
+    board.style.gridTemplateColumns = `repeat(${this.cols}, minmax(0, 1fr))`;
+
+    for (let row = 0; row < this.rows; row++) {
+      for (let col = 0; col < this.cols; col++) {
+        const tile = document.createElement('button');
+        tile.type = 'button';
+        tile.className = 'candy-tile';
+        tile.dataset.row = String(row);
+        tile.dataset.col = String(col);
+        tile.style.setProperty('--tile-color', this.colorMap[this.board[row][col]] || '#7e7bdc');
+
+        const isSelected = this.selected && this.selected.row === row && this.selected.col === col;
+        const isCrushing = this.crushingCells.some(cell => cell.row === row && cell.col === col);
+        const isFresh = this.freshCells.some(cell => cell.row === row && cell.col === col);
+        const obstacle = this.boardObstacles[row]?.[col];
+
+        if (isSelected) {
+          tile.classList.add('selected');
         }
-        
-        // Highlight valid moves
-        if (this.validMoves.some(m => m.row === row && m.col === col)) {
-          square.classList.add('valid-move');
+        if (isCrushing) {
+          tile.classList.add('crushing');
         }
-        
-        // Add piece
-        if (this.board[row][col]) {
-          const piece = this.board[row][col];
-          square.textContent = this.pieces[piece];
-          square.classList.add('has-piece');
+        if (isFresh) {
+          tile.classList.add('fresh-fall');
         }
-        
-        square.addEventListener('click', () => this.handleSquareClick(row, col));
-        board.appendChild(square);
+        if (obstacle) {
+          tile.classList.add(`tile-${obstacle}`);
+        }
+
+        const candy = document.createElement('span');
+        candy.className = 'candy-glyph';
+        candy.textContent = this.board[row][col];
+
+        if (obstacle) {
+          const obstacleLayer = document.createElement('span');
+          obstacleLayer.className = `obstacle-layer ${obstacle}`;
+          tile.appendChild(obstacleLayer);
+        }
+
+        tile.appendChild(candy);
+        tile.addEventListener('click', () => this.handleTileClick(row, col));
+        board.appendChild(tile);
       }
     }
-    
-    boardContainer.appendChild(board);
-    
-    // Create info panel
-    const infoPanel = document.createElement('div');
-    infoPanel.className = 'chess-info-panel';
-    
-    const statusDiv = document.createElement('div');
-    statusDiv.className = 'chess-status';
-    
-    if (this.gameStatus === 'checkmate') {
-      const winner = this.currentPlayer === 'white' ? 'Black' : 'White';
-      statusDiv.innerHTML = `<strong>♞ Checkmate! ${winner} Wins!</strong>`;
-      statusDiv.style.color = 'var(--neon-green)';
-    } else if (this.gameStatus === 'stalemate') {
-      statusDiv.innerHTML = `<strong>♞ Stalemate! Draw</strong>`;
-      statusDiv.style.color = 'var(--neon-cyan)';
-    } else {
-      const playerName = this.currentPlayer === 'white' ? 'White' : 'Black';
-      statusDiv.innerHTML = `<strong>♞ ${playerName}'s Turn</strong>`;
-      statusDiv.style.color = this.currentPlayer === 'white' ? 'var(--neon-cyan)' : 'var(--neon-purple)';
+
+    const overlayLayer = document.createElement('div');
+    overlayLayer.className = 'candy-overlay-layer';
+    this.effects.forEach(effect => {
+      const fx = document.createElement('div');
+      fx.className = `fx fx-${effect.type}`;
+      fx.style.left = `${effect.x}%`;
+      fx.style.top = `${effect.y}%`;
+      fx.textContent = effect.text || '';
+      overlayLayer.appendChild(fx);
+    });
+
+    if (this.praiseText) {
+      const praise = document.createElement('div');
+      praise.className = 'praise-overlay';
+      praise.textContent = this.praiseText;
+      overlayLayer.appendChild(praise);
     }
-    
-    infoPanel.appendChild(statusDiv);
-    
-    // Add control buttons
-    const controlsDiv = document.createElement('div');
-    controlsDiv.className = 'chess-controls';
-    
+
+    const stars = document.createElement('div');
+    stars.className = 'star-counter';
+    stars.innerHTML = Array.from({ length: 3 }, (_, i) => '<span class="star-dot ' + (i < this.starCount ? 'active' : '') + '">★</span>').join('');
+
+    const controls = document.createElement('div');
+    controls.className = 'candy-controls';
+
     const resetBtn = document.createElement('button');
-    resetBtn.textContent = '↻ New Game';
-    resetBtn.className = 'chess-btn';
-    resetBtn.addEventListener('click', () => {
-      this.setupBoard();
-      this.currentPlayer = 'white';
-      this.gameStatus = 'playing';
-      this.selectedSquare = null;
-      this.validMoves = [];
-      this.moveHistory = [];
+    resetBtn.className = 'candy-btn';
+    resetBtn.textContent = 'New Game';
+    resetBtn.addEventListener('click', () => this.resetGame());
+
+    const hintBtn = document.createElement('button');
+    hintBtn.className = 'candy-btn secondary';
+    hintBtn.textContent = 'Hint';
+    hintBtn.addEventListener('click', () => this.showHint());
+
+    const soundBtn = document.createElement('button');
+    soundBtn.className = 'candy-btn secondary';
+    soundBtn.textContent = this.soundEnabled ? 'Sound: On' : 'Sound: Off';
+    soundBtn.setAttribute('aria-pressed', String(this.soundEnabled));
+    soundBtn.addEventListener('click', () => {
+      this.soundEnabled = !this.soundEnabled;
       this.render();
     });
-    
-    const undoBtn = document.createElement('button');
-    undoBtn.textContent = '↶ Undo';
-    undoBtn.className = 'chess-btn';
-    undoBtn.addEventListener('click', () => this.undo());
-    
-    controlsDiv.appendChild(resetBtn);
-    controlsDiv.appendChild(undoBtn);
-    infoPanel.appendChild(controlsDiv);
-    
-    boardContainer.appendChild(infoPanel);
-    this.container.appendChild(boardContainer);
+
+    controls.append(resetBtn, hintBtn, soundBtn);
+    shell.append(topBar, status, board, overlayLayer, stars, controls);
+    this.container.appendChild(shell);
   }
-  
-  handleSquareClick(row, col) {
-    if (this.gameStatus !== 'playing') return;
-    
-    // If clicking a valid move, make the move
-    if (this.validMoves.some(m => m.row === row && m.col === col)) {
-      this.makeMove(this.selectedSquare.row, this.selectedSquare.col, row, col);
-      this.selectedSquare = null;
-      this.validMoves = [];
-      this.render();
+
+  playCandySound(kind, matchSize = 3) {
+    if (!this.soundEnabled) {
       return;
     }
-    
-    // If clicking on a piece of current player
-    if (this.board[row][col] && this.getPieceColor(this.board[row][col]) === this.currentPlayer) {
-      this.selectedSquare = { row, col };
-      this.validMoves = this.getValidMoves(row, col);
-      this.render();
-      return;
-    }
-    
-    // Deselect
-    this.selectedSquare = null;
-    this.validMoves = [];
-    this.render();
-  }
-  
-  getPieceColor(piece) {
-    return piece[0] === 'w' ? 'white' : 'black';
-  }
-  
-  getValidMoves(row, col) {
-    const piece = this.board[row][col];
-    if (!piece) return [];
-    
-    const color = this.getPieceColor(piece);
-    const moves = [];
-    const type = piece[1];
-    
-    switch (type) {
-      case 'p': // Pawn
-        moves.push(...this.getPawnMoves(row, col, color));
-        break;
-      case 'N': // Knight
-        moves.push(...this.getKnightMoves(row, col, color));
-        break;
-      case 'B': // Bishop
-        moves.push(...this.getBishopMoves(row, col, color));
-        break;
-      case 'R': // Rook
-        moves.push(...this.getRookMoves(row, col, color));
-        break;
-      case 'Q': // Queen
-        moves.push(...this.getQueenMoves(row, col, color));
-        break;
-      case 'K': // King
-        moves.push(...this.getKingMoves(row, col, color));
-        break;
-    }
-    
-    // Filter out moves that would put own king in check
-    return moves.filter(move => {
-      const testBoard = JSON.parse(JSON.stringify(this.board));
-      testBoard[move.row][move.col] = testBoard[row][col];
-      testBoard[row][col] = null;
-      return !this.isKingInCheck(color, testBoard);
-    });
-  }
-  
-  getPawnMoves(row, col, color) {
-    const moves = [];
-    const direction = color === 'white' ? -1 : 1;
-    const startRow = color === 'white' ? 6 : 1;
-    
-    // Forward move
-    const nextRow = row + direction;
-    if (this.isValidSquare(nextRow, col) && !this.board[nextRow][col]) {
-      moves.push({ row: nextRow, col });
-      
-      // Double move from start
-      if (row === startRow && !this.board[nextRow + direction][col]) {
-        moves.push({ row: row + 2 * direction, col });
+
+    try {
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContextClass) {
+        return;
       }
-    }
-    
-    // Captures
-    for (let c of [col - 1, col + 1]) {
-      if (this.isValidSquare(nextRow, c) && this.board[nextRow][c] && 
-          this.getPieceColor(this.board[nextRow][c]) !== color) {
-        moves.push({ row: nextRow, col: c });
+
+      this.audioContext ||= new AudioContextClass();
+      const context = this.audioContext;
+      if (context.state === 'suspended') {
+        context.resume();
       }
-    }
-    
-    return moves;
-  }
-  
-  getKnightMoves(row, col, color) {
-    const moves = [];
-    const deltas = [
-      [-2, -1], [-2, 1], [-1, -2], [-1, 2],
-      [1, -2], [1, 2], [2, -1], [2, 1]
-    ];
-    
-    for (let [dr, dc] of deltas) {
-      const r = row + dr, c = col + dc;
-      if (this.isValidSquare(r, c) && 
-          (!this.board[r][c] || this.getPieceColor(this.board[r][c]) !== color)) {
-        moves.push({ row: r, col: c });
-      }
-    }
-    
-    return moves;
-  }
-  
-  getBishopMoves(row, col, color) {
-    const moves = [];
-    const directions = [[-1, -1], [-1, 1], [1, -1], [1, 1]];
-    
-    for (let [dr, dc] of directions) {
-      for (let i = 1; i < 8; i++) {
-        const r = row + dr * i, c = col + dc * i;
-        if (!this.isValidSquare(r, c)) break;
-        if (!this.board[r][c]) {
-          moves.push({ row: r, col: c });
-        } else {
-          if (this.getPieceColor(this.board[r][c]) !== color) {
-            moves.push({ row: r, col: c });
-          }
-          break;
-        }
-      }
-    }
-    
-    return moves;
-  }
-  
-  getRookMoves(row, col, color) {
-    const moves = [];
-    const directions = [[-1, 0], [1, 0], [0, -1], [0, 1]];
-    
-    for (let [dr, dc] of directions) {
-      for (let i = 1; i < 8; i++) {
-        const r = row + dr * i, c = col + dc * i;
-        if (!this.isValidSquare(r, c)) break;
-        if (!this.board[r][c]) {
-          moves.push({ row: r, col: c });
-        } else {
-          if (this.getPieceColor(this.board[r][c]) !== color) {
-            moves.push({ row: r, col: c });
-          }
-          break;
-        }
-      }
-    }
-    
-    return moves;
-  }
-  
-  getQueenMoves(row, col, color) {
-    return [...this.getRookMoves(row, col, color), ...this.getBishopMoves(row, col, color)];
-  }
-  
-  getKingMoves(row, col, color) {
-    const moves = [];
-    const deltas = [
-      [-1, -1], [-1, 0], [-1, 1],
-      [0, -1], [0, 1],
-      [1, -1], [1, 0], [1, 1]
-    ];
-    
-    for (let [dr, dc] of deltas) {
-      const r = row + dr, c = col + dc;
-      if (this.isValidSquare(r, c) && 
-          (!this.board[r][c] || this.getPieceColor(this.board[r][c]) !== color)) {
-        moves.push({ row: r, col: c });
-      }
-    }
-    
-    return moves;
-  }
-  
-  isValidSquare(row, col) {
-    return row >= 0 && row < 8 && col >= 0 && col < 8;
-  }
-  
-  makeMove(fromRow, fromCol, toRow, toCol) {
-    // Record move
-    this.moveHistory.push({
-      fromRow, fromCol, toRow, toCol,
-      capturedPiece: this.board[toRow][toCol],
-      board: JSON.parse(JSON.stringify(this.board))
-    });
-    
-    // Make the move
-    this.board[toRow][toCol] = this.board[fromRow][fromCol];
-    this.board[fromRow][fromCol] = null;
-    
-    // Switch player
-    this.currentPlayer = this.currentPlayer === 'white' ? 'black' : 'white';
-    
-    // Check game status
-    this.updateGameStatus();
-  }
-  
-  undo() {
-    if (this.moveHistory.length === 0) return;
-    
-    const lastMove = this.moveHistory.pop();
-    this.board = lastMove.board;
-    this.currentPlayer = this.currentPlayer === 'white' ? 'black' : 'white';
-    this.selectedSquare = null;
-    this.validMoves = [];
-    this.gameStatus = 'playing';
-    this.render();
-  }
-  
-  updateGameStatus() {
-    const color = this.currentPlayer;
-    const inCheck = this.isKingInCheck(color);
-    const hasMoves = this.hasAnyValidMove(color);
-    
-    if (!hasMoves) {
-      if (inCheck) {
-        this.gameStatus = 'checkmate';
-      } else {
-        this.gameStatus = 'stalemate';
-      }
-    }
-  }
-  
-  isKingInCheck(color, board = this.board) {
-    // Find king position
-    let kingRow = -1, kingCol = -1;
-    const kingPiece = color === 'white' ? 'wK' : 'bK';
-    
-    for (let i = 0; i < 8; i++) {
-      for (let j = 0; j < 8; j++) {
-        if (board[i][j] === kingPiece) {
-          kingRow = i;
-          kingCol = j;
-          break;
-        }
-      }
-    }
-    
-    if (kingRow === -1) return false;
-    
-    // Check if any opponent piece can attack the king
-    const opponentColor = color === 'white' ? 'black' : 'white';
-    
-    for (let i = 0; i < 8; i++) {
-      for (let j = 0; j < 8; j++) {
-        const piece = board[i][j];
-        if (piece && this.getPieceColor(piece) === opponentColor) {
-          const testBoard = JSON.parse(JSON.stringify(board));
-          const moves = this.getMovesForPiece(i, j, piece[1], opponentColor, testBoard);
-          if (moves.some(m => m.row === kingRow && m.col === kingCol)) {
-            return true;
-          }
-        }
-      }
-    }
-    
-    return false;
-  }
-  
-  getMovesForPiece(row, col, type, color, board = this.board) {
-    const moves = [];
-    
-    switch (type) {
-      case 'p': // Pawn
-        const direction = color === 'white' ? -1 : 1;
-        const startRow = color === 'white' ? 6 : 1;
-        const nextRow = row + direction;
-        if (this.isValidSquare(nextRow, col) && !board[nextRow][col]) {
-          moves.push({ row: nextRow, col });
-          if (row === startRow && !board[nextRow + direction][col]) {
-            moves.push({ row: row + 2 * direction, col });
-          }
-        }
-        for (let c of [col - 1, col + 1]) {
-          if (this.isValidSquare(nextRow, c) && board[nextRow][c] && 
-              this.getPieceColor(board[nextRow][c]) !== color) {
-            moves.push({ row: nextRow, col: c });
-          }
-        }
-        break;
-      case 'N': // Knight
-        const knightDeltas = [[-2, -1], [-2, 1], [-1, -2], [-1, 2], [1, -2], [1, 2], [2, -1], [2, 1]];
-        for (let [dr, dc] of knightDeltas) {
-          const r = row + dr, c = col + dc;
-          if (this.isValidSquare(r, c) && (!board[r][c] || this.getPieceColor(board[r][c]) !== color)) {
-            moves.push({ row: r, col: c });
-          }
-        }
-        break;
-      case 'B': // Bishop
-        const bishopDirs = [[-1, -1], [-1, 1], [1, -1], [1, 1]];
-        for (let [dr, dc] of bishopDirs) {
-          for (let i = 1; i < 8; i++) {
-            const r = row + dr * i, c = col + dc * i;
-            if (!this.isValidSquare(r, c)) break;
-            if (!board[r][c]) {
-              moves.push({ row: r, col: c });
-            } else {
-              if (this.getPieceColor(board[r][c]) !== color) {
-                moves.push({ row: r, col: c });
-              }
-              break;
-            }
-          }
-        }
-        break;
-      case 'R': // Rook
-        const rookDirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
-        for (let [dr, dc] of rookDirs) {
-          for (let i = 1; i < 8; i++) {
-            const r = row + dr * i, c = col + dc * i;
-            if (!this.isValidSquare(r, c)) break;
-            if (!board[r][c]) {
-              moves.push({ row: r, col: c });
-            } else {
-              if (this.getPieceColor(board[r][c]) !== color) {
-                moves.push({ row: r, col: c });
-              }
-              break;
-            }
-          }
-        }
-        break;
-      case 'Q': // Queen
-        const queenDirs = [[-1, -1], [-1, 0], [-1, 1], [0, -1], [0, 1], [1, -1], [1, 0], [1, 1]];
-        for (let [dr, dc] of queenDirs) {
-          for (let i = 1; i < 8; i++) {
-            const r = row + dr * i, c = col + dc * i;
-            if (!this.isValidSquare(r, c)) break;
-            if (!board[r][c]) {
-              moves.push({ row: r, col: c });
-            } else {
-              if (this.getPieceColor(board[r][c]) !== color) {
-                moves.push({ row: r, col: c });
-              }
-              break;
-            }
-          }
-        }
-        break;
-      case 'K': // King
-        const kingDeltas = [[-1, -1], [-1, 0], [-1, 1], [0, -1], [0, 1], [1, -1], [1, 0], [1, 1]];
-        for (let [dr, dc] of kingDeltas) {
-          const r = row + dr, c = col + dc;
-          if (this.isValidSquare(r, c) && (!board[r][c] || this.getPieceColor(board[r][c]) !== color)) {
-            moves.push({ row: r, col: c });
-          }
-        }
-        break;
-    }
-    
-    return moves;
-  }
-  
-  hasAnyValidMove(color) {
-    for (let i = 0; i < 8; i++) {
-      for (let j = 0; j < 8; j++) {
-        if (this.board[i][j] && this.getPieceColor(this.board[i][j]) === color) {
-          if (this.getValidMoves(i, j).length > 0) {
-            return true;
-          }
-        }
-      }
-    }
-    return false;
-  }
-}
-// ==========================================
-// CHESS GAME - COMPLETE IMPLEMENTATION
-// ==========================================
 
-class ChessGame {
-  constructor(containerId) {
-    this.container = document.getElementById(containerId);
-    this.board = [];
-    this.selectedSquare = null;
-    this.validMoves = [];
-    this.moveHistory = [];
-    this.currentPlayer = 'white'; // 'white' or 'black'
-    this.gameStatus = 'playing'; // 'playing', 'checkmate', 'stalemate'
-    
-    // Piece representations
-    this.pieces = {
-      'wK': '♔', 'wQ': '♕', 'wR': '♖', 'wB': '♗', 'wN': '♘', 'wp': '♙',
-      'bK': '♚', 'bQ': '♛', 'bR': '♜', 'bB': '♝', 'bN': '♞', 'bp': '♟'
-    };
-    
-    this.init();
-  }
-  
-  init() {
-    this.setupBoard();
-    this.render();
-  }
-  
-  setupBoard() {
-    // Initialize 8x8 board
-    this.board = Array(8).fill(null).map(() => Array(8).fill(null));
-    
-    // Setup pawns
-    for (let i = 0; i < 8; i++) {
-      this.board[1][i] = 'wp'; // White pawns
-      this.board[6][i] = 'bp'; // Black pawns
-    }
-    
-    // Setup pieces - White (row 0)
-    this.board[0][0] = 'wR'; this.board[0][7] = 'wR';
-    this.board[0][1] = 'wN'; this.board[0][6] = 'wN';
-    this.board[0][2] = 'wB'; this.board[0][5] = 'wB';
-    this.board[0][3] = 'wQ';
-    this.board[0][4] = 'wK';
-    
-    // Setup pieces - Black (row 7)
-    this.board[7][0] = 'bR'; this.board[7][7] = 'bR';
-    this.board[7][1] = 'bN'; this.board[7][6] = 'bN';
-    this.board[7][2] = 'bB'; this.board[7][5] = 'bB';
-    this.board[7][3] = 'bQ';
-    this.board[7][4] = 'bK';
-  }
-  
-  render() {
-    this.container.innerHTML = '';
-    
-    // Create board container
-    const boardContainer = document.createElement('div');
-    boardContainer.className = 'chess-board-container';
-    
-    // Create board
-    const board = document.createElement('div');
-    board.className = 'chess-board';
-    
-    for (let row = 0; row < 8; row++) {
-      for (let col = 0; col < 8; col++) {
-        const square = document.createElement('div');
-        const isLight = (row + col) % 2 === 0;
-        square.className = `chess-square ${isLight ? 'light' : 'dark'}`;
-        
-        // Highlight selected square
-        if (this.selectedSquare && this.selectedSquare.row === row && this.selectedSquare.col === col) {
-          square.classList.add('selected');
-        }
-        
-        // Highlight valid moves
-        if (this.validMoves.some(m => m.row === row && m.col === col)) {
-          square.classList.add('valid-move');
-        }
-        
-        // Add piece
-        if (this.board[row][col]) {
-          const piece = this.board[row][col];
-          square.textContent = this.pieces[piece];
-          square.classList.add('has-piece');
-        }
-        
-        square.addEventListener('click', () => this.handleSquareClick(row, col));
-        board.appendChild(square);
-      }
-    }
-    
-    boardContainer.appendChild(board);
-    
-    // Create info panel
-    const infoPanel = document.createElement('div');
-    infoPanel.className = 'chess-info-panel';
-    
-    const statusDiv = document.createElement('div');
-    statusDiv.className = 'chess-status';
-    
-    if (this.gameStatus === 'checkmate') {
-      const winner = this.currentPlayer === 'white' ? 'Black' : 'White';
-      statusDiv.innerHTML = `<strong>♞ Checkmate! ${winner} Wins!</strong>`;
-      statusDiv.style.color = 'var(--neon-green)';
-    } else if (this.gameStatus === 'stalemate') {
-      statusDiv.innerHTML = `<strong>♞ Stalemate! Draw</strong>`;
-      statusDiv.style.color = 'var(--neon-cyan)';
-    } else {
-      const playerName = this.currentPlayer === 'white' ? 'White' : 'Black';
-      statusDiv.innerHTML = `<strong>♞ ${playerName}'s Turn</strong>`;
-      statusDiv.style.color = this.currentPlayer === 'white' ? 'var(--neon-cyan)' : 'var(--neon-purple)';
-    }
-    
-    infoPanel.appendChild(statusDiv);
-    
-    // Add control buttons
-    const controlsDiv = document.createElement('div');
-    controlsDiv.className = 'chess-controls';
-    
-    const resetBtn = document.createElement('button');
-    resetBtn.textContent = '↻ New Game';
-    resetBtn.className = 'chess-btn';
-    resetBtn.addEventListener('click', () => {
-      this.setupBoard();
-      this.currentPlayer = 'white';
-      this.gameStatus = 'playing';
-      this.selectedSquare = null;
-      this.validMoves = [];
-      this.moveHistory = [];
-      this.render();
-    });
-    
-    const undoBtn = document.createElement('button');
-    undoBtn.textContent = '↶ Undo';
-    undoBtn.className = 'chess-btn';
-    undoBtn.addEventListener('click', () => this.undo());
-    
-    controlsDiv.appendChild(resetBtn);
-    controlsDiv.appendChild(undoBtn);
-    infoPanel.appendChild(controlsDiv);
-    
-    boardContainer.appendChild(infoPanel);
-    this.container.appendChild(boardContainer);
-  }
-  
-  handleSquareClick(row, col) {
-    if (this.gameStatus !== 'playing') return;
-    
-    // If clicking a valid move, make the move
-    if (this.validMoves.some(m => m.row === row && m.col === col)) {
-      this.makeMove(this.selectedSquare.row, this.selectedSquare.col, row, col);
-      this.selectedSquare = null;
-      this.validMoves = [];
-      this.render();
-      return;
-    }
-    
-    // If clicking on a piece of current player
-    if (this.board[row][col] && this.getPieceColor(this.board[row][col]) === this.currentPlayer) {
-      this.selectedSquare = { row, col };
-      this.validMoves = this.getValidMoves(row, col);
-      this.render();
-      return;
-    }
-    
-    // Deselect
-    this.selectedSquare = null;
-    this.validMoves = [];
-    this.render();
-  }
-  
-  getPieceColor(piece) {
-    return piece[0] === 'w' ? 'white' : 'black';
-  }
-  
-  getValidMoves(row, col) {
-    const piece = this.board[row][col];
-    if (!piece) return [];
-    
-    const color = this.getPieceColor(piece);
-    const moves = [];
-    const type = piece[1];
-    
-    switch (type) {
-      case 'p': // Pawn
-        moves.push(...this.getPawnMoves(row, col, color));
-        break;
-      case 'N': // Knight
-        moves.push(...this.getKnightMoves(row, col, color));
-        break;
-      case 'B': // Bishop
-        moves.push(...this.getBishopMoves(row, col, color));
-        break;
-      case 'R': // Rook
-        moves.push(...this.getRookMoves(row, col, color));
-        break;
-      case 'Q': // Queen
-        moves.push(...this.getQueenMoves(row, col, color));
-        break;
-      case 'K': // King
-        moves.push(...this.getKingMoves(row, col, color));
-        break;
-    }
-    
-    // Filter out moves that would put own king in check
-    return moves.filter(move => {
-      const testBoard = JSON.parse(JSON.stringify(this.board));
-      testBoard[move.row][move.col] = testBoard[row][col];
-      testBoard[row][col] = null;
-      return !this.isKingInCheck(color, testBoard);
-    });
-  }
-  
-  getPawnMoves(row, col, color) {
-    const moves = [];
-    const direction = color === 'white' ? -1 : 1;
-    const startRow = color === 'white' ? 6 : 1;
-    
-    // Forward move
-    const nextRow = row + direction;
-    if (this.isValidSquare(nextRow, col) && !this.board[nextRow][col]) {
-      moves.push({ row: nextRow, col });
-      
-      // Double move from start
-      if (row === startRow && !this.board[nextRow + direction][col]) {
-        moves.push({ row: row + 2 * direction, col });
-      }
-    }
-    
-    // Captures
-    for (let c of [col - 1, col + 1]) {
-      if (this.isValidSquare(nextRow, c) && this.board[nextRow][c] && 
-          this.getPieceColor(this.board[nextRow][c]) !== color) {
-        moves.push({ row: nextRow, col: c });
-      }
-    }
-    
-    return moves;
-  }
-  
-  getKnightMoves(row, col, color) {
-    const moves = [];
-    const deltas = [
-      [-2, -1], [-2, 1], [-1, -2], [-1, 2],
-      [1, -2], [1, 2], [2, -1], [2, 1]
-    ];
-    
-    for (let [dr, dc] of deltas) {
-      const r = row + dr, c = col + dc;
-      if (this.isValidSquare(r, c) && 
-          (!this.board[r][c] || this.getPieceColor(this.board[r][c]) !== color)) {
-        moves.push({ row: r, col: c });
-      }
-    }
-    
-    return moves;
-  }
-  
-  getBishopMoves(row, col, color) {
-    const moves = [];
-    const directions = [[-1, -1], [-1, 1], [1, -1], [1, 1]];
-    
-    for (let [dr, dc] of directions) {
-      for (let i = 1; i < 8; i++) {
-        const r = row + dr * i, c = col + dc * i;
-        if (!this.isValidSquare(r, c)) break;
-        if (!this.board[r][c]) {
-          moves.push({ row: r, col: c });
-        } else {
-          if (this.getPieceColor(this.board[r][c]) !== color) {
-            moves.push({ row: r, col: c });
-          }
-          break;
-        }
-      }
-    }
-    
-    return moves;
-  }
-  
-  getRookMoves(row, col, color) {
-    const moves = [];
-    const directions = [[-1, 0], [1, 0], [0, -1], [0, 1]];
-    
-    for (let [dr, dc] of directions) {
-      for (let i = 1; i < 8; i++) {
-        const r = row + dr * i, c = col + dc * i;
-        if (!this.isValidSquare(r, c)) break;
-        if (!this.board[r][c]) {
-          moves.push({ row: r, col: c });
-        } else {
-          if (this.getPieceColor(this.board[r][c]) !== color) {
-            moves.push({ row: r, col: c });
-          }
-          break;
-        }
-      }
-    }
-    
-    return moves;
-  }
-  
-  getQueenMoves(row, col, color) {
-    return [...this.getRookMoves(row, col, color), ...this.getBishopMoves(row, col, color)];
-  }
-  
-  getKingMoves(row, col, color) {
-    const moves = [];
-    const deltas = [
-      [-1, -1], [-1, 0], [-1, 1],
-      [0, -1], [0, 1],
-      [1, -1], [1, 0], [1, 1]
-    ];
-    
-    for (let [dr, dc] of deltas) {
-      const r = row + dr, c = col + dc;
-      if (this.isValidSquare(r, c) && 
-          (!this.board[r][c] || this.getPieceColor(this.board[r][c]) !== color)) {
-        moves.push({ row: r, col: c });
-      }
-    }
-    
-    return moves;
-  }
-  
-  isValidSquare(row, col) {
-    return row >= 0 && row < 8 && col >= 0 && col < 8;
-  }
-  
-  makeMove(fromRow, fromCol, toRow, toCol) {
-    // Record move
-    this.moveHistory.push({
-      fromRow, fromCol, toRow, toCol,
-      capturedPiece: this.board[toRow][toCol],
-      board: JSON.parse(JSON.stringify(this.board))
-    });
-    
-    // Make the move
-    this.board[toRow][toCol] = this.board[fromRow][fromCol];
-    this.board[fromRow][fromCol] = null;
-    
-    // Switch player
-    this.currentPlayer = this.currentPlayer === 'white' ? 'black' : 'white';
-    
-    // Check game status
-    this.updateGameStatus();
-  }
-  
-  undo() {
-    if (this.moveHistory.length === 0) return;
-    
-    const lastMove = this.moveHistory.pop();
-    this.board = lastMove.board;
-    this.currentPlayer = this.currentPlayer === 'white' ? 'black' : 'white';
-    this.selectedSquare = null;
-    this.validMoves = [];
-    this.gameStatus = 'playing';
-    this.render();
-  }
-  
-  updateGameStatus() {
-    const color = this.currentPlayer;
-    const inCheck = this.isKingInCheck(color);
-    const hasMoves = this.hasAnyValidMove(color);
-    
-    if (!hasMoves) {
-      if (inCheck) {
-        this.gameStatus = 'checkmate';
-      } else {
-        this.gameStatus = 'stalemate';
-      }
-    }
-  }
-  
-  isKingInCheck(color, board = this.board) {
-    // Find king position
-    let kingRow = -1, kingCol = -1;
-    const kingPiece = color === 'white' ? 'wK' : 'bK';
-    
-    for (let i = 0; i < 8; i++) {
-      for (let j = 0; j < 8; j++) {
-        if (board[i][j] === kingPiece) {
-          kingRow = i;
-          kingCol = j;
-          break;
-        }
-      }
-    }
-    
-    if (kingRow === -1) return false;
-    
-    // Check if any opponent piece can attack the king
-    const opponentColor = color === 'white' ? 'black' : 'white';
-    
-    for (let i = 0; i < 8; i++) {
-      for (let j = 0; j < 8; j++) {
-        const piece = board[i][j];
-        if (piece && this.getPieceColor(piece) === opponentColor) {
-          const testBoard = JSON.parse(JSON.stringify(board));
-          const moves = this.getMovesForPiece(i, j, piece[1], opponentColor, testBoard);
-          if (moves.some(m => m.row === kingRow && m.col === kingCol)) {
-            return true;
-          }
-        }
-      }
-    }
-    
-    return false;
-  }
-  
-  getMovesForPiece(row, col, type, color, board = this.board) {
-    const moves = [];
-    
-    switch (type) {
-      case 'p': // Pawn
-        const direction = color === 'white' ? -1 : 1;
-        const startRow = color === 'white' ? 6 : 1;
-        const nextRow = row + direction;
-        if (this.isValidSquare(nextRow, col) && !board[nextRow][col]) {
-          moves.push({ row: nextRow, col });
-          if (row === startRow && !board[nextRow + direction][col]) {
-            moves.push({ row: row + 2 * direction, col });
-          }
-        }
-        for (let c of [col - 1, col + 1]) {
-          if (this.isValidSquare(nextRow, c) && board[nextRow][c] && 
-              this.getPieceColor(board[nextRow][c]) !== color) {
-            moves.push({ row: nextRow, col: c });
-          }
-        }
-        break;
-      case 'N': // Knight
-        const knightDeltas = [[-2, -1], [-2, 1], [-1, -2], [-1, 2], [1, -2], [1, 2], [2, -1], [2, 1]];
-        for (let [dr, dc] of knightDeltas) {
-          const r = row + dr, c = col + dc;
-          if (this.isValidSquare(r, c) && (!board[r][c] || this.getPieceColor(board[r][c]) !== color)) {
-            moves.push({ row: r, col: c });
-          }
-        }
-        break;
-      case 'B': // Bishop
-        const bishopDirs = [[-1, -1], [-1, 1], [1, -1], [1, 1]];
-        for (let [dr, dc] of bishopDirs) {
-          for (let i = 1; i < 8; i++) {
-            const r = row + dr * i, c = col + dc * i;
-            if (!this.isValidSquare(r, c)) break;
-            if (!board[r][c]) {
-              moves.push({ row: r, col: c });
-            } else {
-              if (this.getPieceColor(board[r][c]) !== color) {
-                moves.push({ row: r, col: c });
-              }
-              break;
-            }
-          }
-        }
-        break;
-      case 'R': // Rook
-        const rookDirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
-        for (let [dr, dc] of rookDirs) {
-          for (let i = 1; i < 8; i++) {
-            const r = row + dr * i, c = col + dc * i;
-            if (!this.isValidSquare(r, c)) break;
-            if (!board[r][c]) {
-              moves.push({ row: r, col: c });
-            } else {
-              if (this.getPieceColor(board[r][c]) !== color) {
-                moves.push({ row: r, col: c });
-              }
-              break;
-            }
-          }
-        }
-        break;
-      case 'Q': // Queen
-        const queenDirs = [[-1, -1], [-1, 0], [-1, 1], [0, -1], [0, 1], [1, -1], [1, 0], [1, 1]];
-        for (let [dr, dc] of queenDirs) {
-          for (let i = 1; i < 8; i++) {
-            const r = row + dr * i, c = col + dc * i;
-            if (!this.isValidSquare(r, c)) break;
-            if (!board[r][c]) {
-              moves.push({ row: r, col: c });
-            } else {
-              if (this.getPieceColor(board[r][c]) !== color) {
-                moves.push({ row: r, col: c });
-              }
-              break;
-            }
-          }
-        }
-        break;
-      case 'K': // King
-        const kingDeltas = [[-1, -1], [-1, 0], [-1, 1], [0, -1], [0, 1], [1, -1], [1, 0], [1, 1]];
-        for (let [dr, dc] of kingDeltas) {
-          const r = row + dr, c = col + dc;
-          if (this.isValidSquare(r, c) && (!board[r][c] || this.getPieceColor(board[r][c]) !== color)) {
-            moves.push({ row: r, col: c });
-          }
-        }
-        break;
-    }
-    
-    return moves;
-  }
-  
-  hasAnyValidMove(color) {
-    for (let i = 0; i < 8; i++) {
-      for (let j = 0; j < 8; j++) {
-        if (this.board[i][j] && this.getPieceColor(this.board[i][j]) === color) {
-          if (this.getValidMoves(i, j).length > 0) {
-            return true;
-          }
-        }
-      }
-    }
-    return false;
-  }
-}
-console.clear();
-
-// Chess game - JavaScript implementation
-class Utils {
-  static colToInt(col) { return Board.COLS.indexOf(col); }
-  static rowToInt(row) { return Board.ROWS.indexOf(row); }
-  static intToCol(int) { return Board.COLS[int]; }
-  static intToRow(int) { return Board.ROWS[int]; }
-
-  static getInitialBoardPieces(parent, pieces) {
-    const boardPieces = {};
-    const container = document.createElement("div");
-    container.className = "pieces";
-    parent.appendChild(container);
-    for (let pieceId in pieces) {
-      const boardPiece = document.createElement("div");
-      boardPiece.className = `piece ${pieces[pieceId].data.player.toLowerCase()}`;
-      boardPiece.innerHTML = pieces[pieceId].shape();
-      container.appendChild(boardPiece);
-      boardPieces[pieceId] = boardPiece;
-    }
-    return boardPieces;
-  }
-
-  static getInitialBoardTiles(parent, handler) {
-    const tiles = { 1: {}, 2: {}, 3: {}, 4: {}, 5: {}, 6: {}, 7: {}, 8: {} };
-    const board = document.createElement("div");
-    board.className = "board";
-    parent.appendChild(board);
-    for (let i = 0; i < 8; i++) {
-      const row = document.createElement("div");
-      row.className = "row";
-      board.appendChild(row);
-      for (let j = 0; j < 8; j++) {
-        const tile = document.createElement("button");
-        tile.className = "tile";
-        const r = Utils.intToRow(i);
-        const c = Utils.intToCol(j);
-        tile.addEventListener("click", () => handler({ row: r, col: c }));
-        row.appendChild(tile);
-        tiles[r][c] = tile;
-      }
-    }
-    return tiles;
-  }
-
-  static getInitialBoardState(construct = () => undefined) {
-    const blankRow = () => ({
-      A: construct(),
-      B: construct(),
-      C: construct(),
-      D: construct(),
-      E: construct(),
-      F: construct(),
-      G: construct(),
-      H: construct(),
-    });
-    return {
-      1: { ...blankRow() },
-      2: { ...blankRow() },
-      3: { ...blankRow() },
-      4: { ...blankRow() },
-      5: { ...blankRow() },
-      6: { ...blankRow() },
-      7: { ...blankRow() },
-      8: { ...blankRow() },
-    };
-  }
-
-  static getInitialPiecePositions() {
-    return {
-      A8: { active: true, row: "8", col: "A" },
-      B8: { active: true, row: "8", col: "B" },
-      C8: { active: true, row: "8", col: "C" },
-      D8: { active: true, row: "8", col: "D" },
-      E8: { active: true, row: "8", col: "E" },
-      F8: { active: true, row: "8", col: "F" },
-      G8: { active: true, row: "8", col: "G" },
-      H8: { active: true, row: "8", col: "H" },
-      A7: { active: true, row: "7", col: "A" },
-      B7: { active: true, row: "7", col: "B" },
-      C7: { active: true, row: "7", col: "C" },
-      D7: { active: true, row: "7", col: "D" },
-      E7: { active: true, row: "7", col: "E" },
-      F7: { active: true, row: "7", col: "F" },
-      G7: { active: true, row: "7", col: "G" },
-      H7: { active: true, row: "7", col: "H" },
-      A2: { active: true, row: "2", col: "A" },
-      B2: { active: true, row: "2", col: "B" },
-      C2: { active: true, row: "2", col: "C" },
-      D2: { active: true, row: "2", col: "D" },
-      E2: { active: true, row: "2", col: "E" },
-      F2: { active: true, row: "2", col: "F" },
-      G2: { active: true, row: "2", col: "G" },
-      H2: { active: true, row: "2", col: "H" },
-      A1: { active: true, row: "1", col: "A" },
-      B1: { active: true, row: "1", col: "B" },
-      C1: { active: true, row: "1", col: "C" },
-      D1: { active: true, row: "1", col: "D" },
-      E1: { active: true, row: "1", col: "E" },
-      F1: { active: true, row: "1", col: "F" },
-      G1: { active: true, row: "1", col: "G" },
-      H1: { active: true, row: "1", col: "H" },
-    };
-  }
-
-  static getInitialPieces() {
-    return {
-      A8: new Piece({ id: "A8", player: "BLACK", type: "ROOK" }),
-      B8: new Piece({ id: "B8", player: "BLACK", type: "KNIGHT" }),
-      C8: new Piece({ id: "C8", player: "BLACK", type: "BISHOP" }),
-      D8: new Piece({ id: "D8", player: "BLACK", type: "QUEEN" }),
-      E8: new Piece({ id: "E8", player: "BLACK", type: "KING" }),
-      F8: new Piece({ id: "F8", player: "BLACK", type: "BISHOP" }),
-      G8: new Piece({ id: "G8", player: "BLACK", type: "KNIGHT" }),
-      H8: new Piece({ id: "H8", player: "BLACK", type: "ROOK" }),
-      A7: new Piece({ id: "A7", player: "BLACK", type: "PAWN" }),
-      B7: new Piece({ id: "B7", player: "BLACK", type: "PAWN" }),
-      C7: new Piece({ id: "C7", player: "BLACK", type: "PAWN" }),
-      D7: new Piece({ id: "D7", player: "BLACK", type: "PAWN" }),
-      E7: new Piece({ id: "E7", player: "BLACK", type: "PAWN" }),
-      F7: new Piece({ id: "F7", player: "BLACK", type: "PAWN" }),
-      G7: new Piece({ id: "G7", player: "BLACK", type: "PAWN" }),
-      H7: new Piece({ id: "H7", player: "BLACK", type: "PAWN" }),
-      A2: new Piece({ id: "A2", player: "WHITE", type: "PAWN" }),
-      B2: new Piece({ id: "B2", player: "WHITE", type: "PAWN" }),
-      C2: new Piece({ id: "C2", player: "WHITE", type: "PAWN" }),
-      D2: new Piece({ id: "D2", player: "WHITE", type: "PAWN" }),
-      E2: new Piece({ id: "E2", player: "WHITE", type: "PAWN" }),
-      F2: new Piece({ id: "F2", player: "WHITE", type: "PAWN" }),
-      G2: new Piece({ id: "G2", player: "WHITE", type: "PAWN" }),
-      H2: new Piece({ id: "H2", player: "WHITE", type: "PAWN" }),
-      A1: new Piece({ id: "A1", player: "WHITE", type: "ROOK" }),
-      B1: new Piece({ id: "B1", player: "WHITE", type: "KNIGHT" }),
-      C1: new Piece({ id: "C1", player: "WHITE", type: "BISHOP" }),
-      D1: new Piece({ id: "D1", player: "WHITE", type: "QUEEN" }),
-      E1: new Piece({ id: "E1", player: "WHITE", type: "KING" }),
-      F1: new Piece({ id: "F1", player: "WHITE", type: "BISHOP" }),
-      G1: new Piece({ id: "G1", player: "WHITE", type: "KNIGHT" }),
-      H1: new Piece({ id: "H1", player: "WHITE", type: "ROOK" }),
-    };
-  }
-}
-
-class Shape {
-  static shape(player, piece) {
-    return `<svg class="${player}" width="170" height="170" viewBox="0 0 170 170" fill="none" xmlns="http://www.w3.org/2000/svg">
-      <use href="#${piece}" />
-    </svg>`;
-  }
-  static shapeBishop(player) { return Shape.shape(player, "bishop"); }
-  static shapeKing(player) { return Shape.shape(player, "king"); }
-  static shapeKnight(player) { return Shape.shape(player, "knight"); }
-  static shapePawn(player) { return Shape.shape(player, "pawn"); }
-  static shapeQueen(player) { return Shape.shape(player, "queen"); }
-  static shapeRook(player) { return Shape.shape(player, "rook"); }
-}
-
-class Piece {
-  data;
-  moves = [];
-  promoted = false;
-  updateShape = false;
-
-  constructor(data) {
-    this.data = data;
-  }
-
-  get orientation() {
-    return this.data.player === "BLACK" ? -1 : 1;
-  }
-
-  dirN(steps, positions) { return this.dir(steps, 0, positions); }
-  dirS(steps, positions) { return this.dir(-steps, 0, positions); }
-  dirW(steps, positions) { return this.dir(0, -steps, positions); }
-  dirE(steps, positions) { return this.dir(0, steps, positions); }
-  dirNW(steps, positions) { return this.dir(steps, -steps, positions); }
-  dirNE(steps, positions) { return this.dir(steps, steps, positions); }
-  dirSW(steps, positions) { return this.dir(-steps, -steps, positions); }
-  dirSE(steps, positions) { return this.dir(-steps, steps, positions); }
-  
-  dir(stepsRow, stepsColumn, positions) {
-    const row = Utils.rowToInt(positions[this.data.id].row) + this.orientation * stepsRow;
-    const col = Utils.colToInt(positions[this.data.id].col) + this.orientation * stepsColumn;
-    if (row >= 0 && row <= 7 && col >= 0 && col <= 7) {
-      return { row: Utils.intToRow(row), col: Utils.intToCol(col) };
-    }
-    return undefined;
-  }
-
-  move(moveIndex) { this.moves.push(moveIndex); }
-
-  options(moveIndex, state, pieces, piecePositions, resultingChecks, kingCastles) {
-    return Constraints.generate({ moveIndex, state, piece: this, pieces, piecePositions, kingCastles }, resultingChecks);
-  }
-
-  playerBlack() { return this.data.player === "BLACK"; }
-  playerWhite() { return this.data.player === "WHITE"; }
-
-  promote(type = "QUEEN") {
-    this.data.type = type;
-    this.promoted = true;
-    this.updateShape = true;
-  }
-
-  shape() {
-    const player = this.data.player.toLowerCase();
-    switch (this.data.type) {
-      case "BISHOP": return Shape.shapeBishop(player);
-      case "KING": return Shape.shapeKing(player);
-      case "KNIGHT": return Shape.shapeKnight(player);
-      case "PAWN": return Shape.shapePawn(player);
-      case "QUEEN": return Shape.shapeQueen(player);
-      case "ROOK": return Shape.shapeRook(player);
-    }
-  }
-}
-
-class MoveAnalytics {
-  static moveHistory = {};
-
-  static generateMoveKey(pieceId, location) {
-    return `${pieceId}->${location.col}${location.row}`;
-  }
-
-  static recordMove(pieceId, location, outcome = "neutral") {
-    const key = this.generateMoveKey(pieceId, location);
-    if (!this.moveHistory[key]) {
-      this.moveHistory[key] = { good: 0, bad: 0, neutral: 0, total: 0 };
-    }
-    
-    if (outcome === "good") this.moveHistory[key].good++;
-    else if (outcome === "bad") this.moveHistory[key].bad++;
-    else this.moveHistory[key].neutral++;
-    
-    this.moveHistory[key].total++;
-  }
-
-  static getMoveScore(pieceId, location) {
-    const key = this.generateMoveKey(pieceId, location);
-    if (!this.moveHistory[key]) return 0;
-    
-    const history = this.moveHistory[key];
-    const badRatio = history.bad / history.total;
-    
-    // Return negative score for moves with high failure rate
-    if (badRatio > 0.5) return -50; // Heavily penalize bad moves
-    if (badRatio > 0.3) return -20; // Moderately penalize questionable moves
-    if (history.good > 0) return history.good * 5; // Reward good moves
-    
-    return 0;
-  }
-
-  static isBlacklisted(pieceId, location) {
-    const key = this.generateMoveKey(pieceId, location);
-    if (!this.moveHistory[key]) return false;
-    
-    const history = this.moveHistory[key];
-    return history.bad >= history.total && history.total >= 2; // Blacklist if all attempts failed
-  }
-
-  static clear() {
-    this.moveHistory = {};
-  }
-}
-
-class GameSounds {
-  static audioContext = null;
-  static soundEnabled = true;
-
-  static initAudioContext() {
-    if (!this.audioContext) {
-      const AudioContext = window.AudioContext || window.webkitAudioContext;
-      try {
-        this.audioContext = new AudioContext();
-      } catch (e) {
-        console.log("Web Audio API not supported");
-      }
-    }
-    return this.audioContext;
-  }
-
-  static playTone(frequency, duration, volume = 0.3) {
-    if (!this.soundEnabled) return;
-    
-    const context = this.initAudioContext();
-    if (!context) return;
-
-    const oscillator = context.createOscillator();
-    const gainNode = context.createGain();
-
-    oscillator.connect(gainNode);
-    gainNode.connect(context.destination);
-
-    oscillator.frequency.value = frequency;
-    oscillator.type = "sine";
-
-    gainNode.gain.setValueAtTime(volume, context.currentTime);
-    gainNode.gain.exponentialRampToValueAtTime(0.01, context.currentTime + duration);
-
-    oscillator.start(context.currentTime);
-    oscillator.stop(context.currentTime + duration);
-  }
-
-  static playMove() {
-    // Simple beep for normal move
-    this.playTone(600, 0.1, 0.2);
-  }
-
-  static playCapture() {
-    // Higher pitch beep for capture
-    this.playTone(800, 0.15, 0.3);
-    setTimeout(() => this.playTone(600, 0.15, 0.3), 100);
-  }
-
-  static playCheck() {
-    // Sharp ascending notes for check
-    this.playTone(700, 0.1, 0.25);
-    setTimeout(() => this.playTone(900, 0.1, 0.25), 80);
-  }
-
-  static playCheckmate() {
-    // Dramatic descending notes for checkmate
-    this.playTone(1000, 0.15, 0.3);
-    setTimeout(() => this.playTone(800, 0.15, 0.3), 120);
-    setTimeout(() => this.playTone(600, 0.15, 0.3), 240);
-  }
-
-  static playInvalid() {
-    // Low buzz for invalid move
-    this.playTone(300, 0.2, 0.2);
-    setTimeout(() => this.playTone(250, 0.2, 0.2), 100);
-  }
-
-  static toggleSound() {
-    this.soundEnabled = !this.soundEnabled;
-    return this.soundEnabled;
-  }
-}
-
-class Constraints {
-  static generate(args, resultingChecks) {
-    let method;
-    const { piecePositions, piece } = args;
-    if (piecePositions[piece.data.id].active) {
-      switch (piece.data.type) {
-        case "BISHOP": method = Constraints.constraintsBishop; break;
-        case "KING": method = Constraints.constraintsKing; break;
-        case "KNIGHT": method = Constraints.constraintsKnight; break;
-        case "PAWN": method = Constraints.constraintsPawn; break;
-        case "QUEEN": method = Constraints.constraintsQueen; break;
-        case "ROOK": method = Constraints.constraintsRook; break;
-      }
-    }
-    const result = method ? method(args) : { moves: [], captures: [] };
-    if (resultingChecks) {
-      const moveIndex = args.moveIndex + 1;
-      result.moves = result.moves.filter((location) => !resultingChecks({ piece, location, capture: false, moveIndex }).length);
-      result.captures = result.captures.filter((location) => !resultingChecks({ piece, location, capture: true, moveIndex }).length);
-    }
-    return result;
-  }
-
-  static constraintsBishop(args) { return Constraints.constraintsDiagonal(args); }
-
-  static constraintsDiagonal(args) {
-    const response = { moves: [], captures: [] };
-    const { piece } = args;
-    Constraints.runUntil(piece.dirNW.bind(piece), response, args);
-    Constraints.runUntil(piece.dirNE.bind(piece), response, args);
-    Constraints.runUntil(piece.dirSW.bind(piece), response, args);
-    Constraints.runUntil(piece.dirSE.bind(piece), response, args);
-    return response;
-  }
-
-  static constraintsKing(args) {
-    const { piece, kingCastles, piecePositions } = args;
-    const moves = [];
-    const captures = [];
-    const locations = [
-      piece.dirN(1, piecePositions),
-      piece.dirNE(1, piecePositions),
-      piece.dirE(1, piecePositions),
-      piece.dirSE(1, piecePositions),
-      piece.dirS(1, piecePositions),
-      piece.dirSW(1, piecePositions),
-      piece.dirW(1, piecePositions),
-      piece.dirNW(1, piecePositions),
-    ];
-    if (kingCastles) {
-      const castles = kingCastles(piece);
-      castles.forEach((position) => moves.push(position));
-    }
-    locations.forEach((location) => {
-      const value = Constraints.relationshipToTile(location, args);
-      if (value === "BLANK") { moves.push(location); }
-      else if (value === "ENEMY") { captures.push(location); }
-    });
-    return { moves, captures };
-  }
-
-  static constraintsKnight(args) {
-    const { piece, piecePositions } = args;
-    const moves = [];
-    const captures = [];
-    const locations = [
-      piece.dir(1, 2, piecePositions), piece.dir(1, -2, piecePositions),
-      piece.dir(2, 1, piecePositions), piece.dir(2, -1, piecePositions),
-      piece.dir(-1, 2, piecePositions), piece.dir(-1, -2, piecePositions),
-      piece.dir(-2, 1, piecePositions), piece.dir(-2, -1, piecePositions),
-    ];
-    locations.forEach((location) => {
-      const value = Constraints.relationshipToTile(location, args);
-      if (value === "BLANK") { moves.push(location); }
-      else if (value === "ENEMY") { captures.push(location); }
-    });
-    return { moves, captures };
-  }
-
-  static constraintsOrthangonal(args) {
-    const { piece } = args;
-    const response = { moves: [], captures: [] };
-    Constraints.runUntil(piece.dirN.bind(piece), response, args);
-    Constraints.runUntil(piece.dirE.bind(piece), response, args);
-    Constraints.runUntil(piece.dirS.bind(piece), response, args);
-    Constraints.runUntil(piece.dirW.bind(piece), response, args);
-    return response;
-  }
-
-  static constraintsPawn(args) {
-    const { piece, piecePositions } = args;
-    const moves = [];
-    const captures = [];
-    const locationN1 = piece.dirN(1, piecePositions);
-    const locationN2 = piece.dirN(2, piecePositions);
-
-    if (Constraints.relationshipToTile(locationN1, args) === "BLANK") {
-      moves.push(locationN1);
-      if (!piece.moves.length && Constraints.relationshipToTile(locationN2, args) === "BLANK") {
-        moves.push(locationN2);
-      }
-    }
-
-    [
-      [piece.dirNW(1, piecePositions), piece.dirW(1, piecePositions)],
-      [piece.dirNE(1, piecePositions), piece.dirE(1, piecePositions)],
-    ].forEach(([location, enPassant]) => {
-      const standardCaptureRelationship = Constraints.relationshipToTile(location, args);
-      const enPassantCaptureRelationship = Constraints.relationshipToTile(enPassant, args);
-      if (standardCaptureRelationship === "ENEMY") {
-        captures.push(location);
-      } else if (piece.moves.length > 0 && enPassantCaptureRelationship === "ENEMY") {
-        const enPassantRow = enPassant.row === (piece.playerWhite() ? "5" : "4");
-        const other = Constraints.locationToPiece(enPassant, args);
-        if (enPassantRow && other && other.data.type === "PAWN") {
-          if (other.moves.length === 1 && other.moves[0] === args.moveIndex - 1) {
-            location.capture = { ...enPassant };
-            captures.push(location);
-          }
-        }
-      }
-    });
-    return { moves, captures };
-  }
-
-  static constraintsQueen(args) {
-    const diagonal = Constraints.constraintsDiagonal(args);
-    const orthagonal = Constraints.constraintsOrthangonal(args);
-    return {
-      moves: diagonal.moves.concat(orthagonal.moves),
-      captures: diagonal.captures.concat(orthagonal.captures),
-    };
-  }
-
-  static constraintsRook(args) { return Constraints.constraintsOrthangonal(args); }
-
-  static locationToPiece(location, args) {
-    if (!location) return undefined;
-    const { state, pieces } = args;
-    const row = state[location.row];
-    const occupyingId = row === undefined ? undefined : row[location.col];
-    return pieces[occupyingId];
-  }
-
-  static relationshipToTile(location, args) {
-    if (!location) return undefined;
-    const { piece } = args;
-    const occupying = Constraints.locationToPiece(location, args);
-    if (occupying) {
-      return occupying.data.player === piece.data.player ? "FRIEND" : "ENEMY";
-    } else {
-      return "BLANK";
-    }
-  }
-
-  static runUntil(locationFunction, response, args) {
-    const { piecePositions } = args;
-    let inc = 1;
-    let location = locationFunction(inc++, piecePositions);
-    while (location) {
-      let abort = false;
-      const relations = Constraints.relationshipToTile(location, args);
-      if (relations === "ENEMY") {
-        response.captures.push(location);
-        abort = true;
-      } else if (relations === "FRIEND") {
-        abort = true;
-      } else {
-        response.moves.push(location);
-      }
-      if (abort) {
-        location = undefined;
-      } else {
-        location = locationFunction(inc++, piecePositions);
-      }
-    }
-  }
-}
-
-class Board {
-  checksBlack = [];
-  checksWhite = [];
-  piecesTilesCaptures = {};
-  piecesTilesMoves = {};
-  tilesPiecesBlackCaptures = Utils.getInitialBoardState(() => []);
-  tilesPiecesBlackMoves = Utils.getInitialBoardState(() => []);
-  tilesPiecesWhiteCaptures = Utils.getInitialBoardState(() => []);
-  tilesPiecesWhiteMoves = Utils.getInitialBoardState(() => []);
-
-  pieceIdsBlack = [];
-  pieceIdsWhite = [];
-  piecePositions;
-  pieces;
-  state = Utils.getInitialBoardState();
-
-  static COLS = ["A", "B", "C", "D", "E", "F", "G", "H"];
-  static ROWS = ["1", "2", "3", "4", "5", "6", "7", "8"];
-
-  constructor(pieces, piecePositions) {
-    this.pieces = pieces;
-    for (let id in pieces) {
-      if (pieces[id].playerWhite()) {
-        this.pieceIdsWhite.push(id);
-      } else {
-        this.pieceIdsBlack.push(id);
-      }
-    }
-    this.initializePositions(piecePositions);
-  }
-
-  initializePositions(piecePositions) {
-    this.piecePositions = piecePositions;
-    this.initializeState();
-    this.piecesUpdate(0);
-  }
-
-  initializeState() {
-    for (let pieceId in this.pieces) {
-      const { row, col, active, _moves, _promoted } = this.piecePositions[pieceId];
-      if (_moves) {
-        delete this.piecePositions[pieceId]._moves;
-      }
-      if (_promoted) {
-        delete this.piecePositions[pieceId]._promoted;
-        this.pieces[pieceId].promote();
-      }
-      if (active) {
-        this.state[row] = this.state[row] || [];
-        this.state[row][col] = pieceId;
-      }
-    }
-  }
-
-  kingCastles(king) {
-    const castles = [];
-    if (king.moves.length) return castles;
-    const kingIsWhite = king.playerWhite();
-    const moves = kingIsWhite ? this.tilesPiecesBlackMoves : this.tilesPiecesWhiteMoves;
-    const checkPositions = (row, rookCol, castles) => {
-      const cols = rookCol === "A" ? ["D", "C", "B"] : ["F", "G"];
-      const rookId = `${rookCol}${row}`;
-      const rook = this.pieces[rookId];
-      const { active } = this.piecePositions[rookId];
-      if (active && rook.moves.length === 0) {
-        let canCastle = true;
-        cols.forEach((col) => {
-          if (this.state[row][col]) { canCastle = false; }
-          else if (moves[row][col].length) { canCastle = false; }
-        });
-        if (canCastle) {
-          castles.push({ col: cols[1], row, castles: rookCol });
-        }
-      }
-    };
-    const row = kingIsWhite ? "1" : "8";
-    if (!this.pieces[`A${row}`].moves.length) {
-      checkPositions(row, "A", castles);
-    }
-    if (!this.pieces[`H${row}`].moves.length) {
-      checkPositions(row, "H", castles);
-    }
-    return castles;
-  }
-
-  kingCheckStates(kingPosition, captures, piecePositions) {
-    const { col, row } = kingPosition;
-    return captures[row][col].map((id) => piecePositions[id]).filter((pos) => pos.active);
-  }
-
-  pieceCalculateMoves(pieceId, moveIndex, state, piecePositions, piecesTilesCaptures, piecesTilesMoves,
-    tilesPiecesCaptures, tilesPiecesMoves, resultingChecks, kingCastles) {
-    const { captures, moves } = this.pieces[pieceId].options(moveIndex, state, this.pieces, piecePositions, resultingChecks, kingCastles);
-    piecesTilesCaptures[pieceId] = Array.from(captures);
-    piecesTilesMoves[pieceId] = Array.from(moves);
-    captures.forEach(({ col, row }) => tilesPiecesCaptures[row][col].push(pieceId));
-    moves.forEach(({ col, row }) => tilesPiecesMoves[row][col].push(pieceId));
-  }
-
-  pieceCapture(piece) {
-    const pieceId = piece.data.id;
-    const { col, row } = this.piecePositions[pieceId];
-    this.state[row][col] = undefined;
-    delete this.piecePositions[pieceId].col;
-    delete this.piecePositions[pieceId].row;
-    this.piecePositions[pieceId].active = false;
-  }
-
-  pieceMove(piece, location) {
-    const pieceId = piece.data.id;
-    const { row, col } = this.piecePositions[pieceId];
-    this.state[row][col] = undefined;
-    this.state[location.row][location.col] = pieceId;
-    this.piecePositions[pieceId].row = location.row;
-    this.piecePositions[pieceId].col = location.col;
-    if (piece.data.type === "PAWN" && (location.row === "8" || location.row === "1")) {
-      piece.promote();
-    }
-  }
-
-  piecesUpdate(moveIndex) {
-    this.tilesPiecesBlackCaptures = Utils.getInitialBoardState(() => []);
-    this.tilesPiecesBlackMoves = Utils.getInitialBoardState(() => []);
-    this.tilesPiecesWhiteCaptures = Utils.getInitialBoardState(() => []);
-    this.tilesPiecesWhiteMoves = Utils.getInitialBoardState(() => []);
-
-    this.pieceIdsBlack.forEach((id) =>
-      this.pieceCalculateMoves(id, moveIndex, this.state, this.piecePositions, this.piecesTilesCaptures,
-        this.piecesTilesMoves, this.tilesPiecesBlackCaptures, this.tilesPiecesBlackMoves,
-        this.resultingChecks.bind(this), this.kingCastles.bind(this))
-    );
-    this.pieceIdsWhite.forEach((id) =>
-      this.pieceCalculateMoves(id, moveIndex, this.state, this.piecePositions, this.piecesTilesCaptures,
-        this.piecesTilesMoves, this.tilesPiecesWhiteCaptures, this.tilesPiecesWhiteMoves,
-        this.resultingChecks.bind(this), this.kingCastles.bind(this))
-    );
-
-    this.checksBlack = this.kingCheckStates(this.piecePositions.E1, this.tilesPiecesBlackCaptures, this.piecePositions);
-    this.checksWhite = this.kingCheckStates(this.piecePositions.E8, this.tilesPiecesWhiteCaptures, this.piecePositions);
-  }
-
-  resultingChecks({ piece, location, capture, moveIndex }) {
-    const tilesPiecesCaptures = Utils.getInitialBoardState(() => []);
-    const tilesPiecesMoves = Utils.getInitialBoardState(() => []);
-    const piecesTilesCaptures = {};
-    const piecesTilesMoves = {};
-    const state = JSON.parse(JSON.stringify(this.state));
-    const piecePositions = JSON.parse(JSON.stringify(this.piecePositions));
-    if (capture) {
-      const loc = location.capture || location;
-      const capturedId = state[loc.row][loc.col];
-      if (this.pieces[capturedId].data.type === "KING") {
-        // checking move
-      } else {
-        delete piecePositions[capturedId].col;
-        delete piecePositions[capturedId].row;
-        piecePositions[capturedId].active = false;
-      }
-    }
-    const pieceId = piece.data.id;
-    const { row, col } = piecePositions[pieceId];
-    state[row][col] = undefined;
-    state[location.row][location.col] = pieceId;
-    piecePositions[pieceId].row = location.row;
-    piecePositions[pieceId].col = location.col;
-
-    const ids = piece.playerWhite() ? this.pieceIdsBlack : this.pieceIdsWhite;
-    const king = piece.playerWhite() ? piecePositions.E1 : piecePositions.E8;
-    ids.forEach((id) =>
-      this.pieceCalculateMoves(id, moveIndex, state, piecePositions, piecesTilesCaptures, piecesTilesMoves, tilesPiecesCaptures, tilesPiecesMoves)
-    );
-    return this.kingCheckStates(king, tilesPiecesCaptures, piecePositions);
-  }
-
-  tileEach(callback) {
-    Board.ROWS.forEach((row) => {
-      Board.COLS.forEach((col) => {
-        const piece = this.tileFind({ row, col });
-        const moves = piece ? this.piecesTilesMoves[piece.data.id] : undefined;
-        const captures = piece ? this.piecesTilesCaptures[piece.data.id] : undefined;
-        callback({ row, col }, piece, moves, captures);
+      const melodies = {
+        match: matchSize >= 7 ? [523.25, 659.25, 783.99, 1046.5] : [523.25, 659.25, 783.99],
+        drop: [659.25, 523.25, 440],
+        level: [659.25, 783.99, 987.77, 1318.51],
+        victory: [523.25, 659.25, 783.99, 1046.5, 1318.51]
+      };
+      const notes = melodies[kind] || melodies.match;
+      const startTime = context.currentTime;
+
+      notes.forEach((frequency, index) => {
+        const noteStart = startTime + index * 0.095;
+        const oscillator = context.createOscillator();
+        const gain = context.createGain();
+        oscillator.type = 'sine';
+        oscillator.frequency.setValueAtTime(frequency, noteStart);
+        gain.gain.setValueAtTime(0.0001, noteStart);
+        const peakGain = kind === 'drop' ? 0.022 : kind === 'match' ? 0.045 : 0.065;
+        const noteLength = kind === 'drop' ? 0.16 : 0.24;
+        gain.gain.exponentialRampToValueAtTime(peakGain, noteStart + 0.018);
+        gain.gain.exponentialRampToValueAtTime(0.0001, noteStart + noteLength);
+        oscillator.connect(gain);
+        gain.connect(context.destination);
+        oscillator.start(noteStart);
+        oscillator.stop(noteStart + noteLength + 0.01);
       });
-    });
-  }
-
-  tileFind({ row, col }) {
-    const id = this.state[row][col];
-    return this.pieces[id];
-  }
-}
-
-class Game {
-  active = null;
-  activePieceOptions = [];
-  board;
-  moveIndex = 0;
-  moves = [];
-  turn;
-  botMode = true;
-  botIsBlack = true;
-  moveHistory = [];
-  historyIndex = -1;
-  lastBotMove = null; // Track the last bot move for outcome learning
-
-  constructor(pieces, piecePositions, turn = "WHITE") {
-    this.turn = turn;
-    this.board = new Board(pieces, piecePositions);
-    this.saveState();
-  }
-
-  saveState() {
-    this.historyIndex++;
-    if (this.historyIndex < this.moveHistory.length) {
-      this.moveHistory = this.moveHistory.slice(0, this.historyIndex);
-    }
-    this.moveHistory.push({
-      turn: this.turn,
-      moves: [...this.moves],
-      moveIndex: this.moveIndex,
-      state: JSON.parse(JSON.stringify(this.board.state)),
-      piecePositions: JSON.parse(JSON.stringify(this.board.piecePositions)),
-      pieces: Object.keys(this.board.pieces).reduce((acc, id) => {
-        acc[id] = {
-          type: this.board.pieces[id].data.type,
-          player: this.board.pieces[id].data.player,
-          moves: [...this.board.pieces[id].moves],
-          promoted: this.board.pieces[id].promoted,
-        };
-        return acc;
-      }, {})
-    });
-  }
-
-  canUndo() {
-    return this.historyIndex > 0;
-  }
-
-  canRedo() {
-    return this.historyIndex < this.moveHistory.length - 1;
-  }
-
-  undo() {
-    if (!this.canUndo()) return null;
-    this.historyIndex--;
-    this.restoreState();
-    return this.moveHistory[this.historyIndex];
-  }
-
-  redo() {
-    if (!this.canRedo()) return null;
-    this.historyIndex++;
-    this.restoreState();
-    return this.moveHistory[this.historyIndex];
-  }
-
-  restoreState() {
-    const history = this.moveHistory[this.historyIndex];
-    this.turn = history.turn;
-    this.moves = [...history.moves];
-    this.moveIndex = history.moveIndex;
-    this.board.state = JSON.parse(JSON.stringify(history.state));
-    this.board.piecePositions = JSON.parse(JSON.stringify(history.piecePositions));
-    
-    Object.keys(history.pieces).forEach(id => {
-      const pieceHistory = history.pieces[id];
-      this.board.pieces[id].moves = [...pieceHistory.moves];
-      this.board.pieces[id].promoted = pieceHistory.promoted;
-      this.board.pieces[id].data.type = pieceHistory.type;
-    });
-    
-    this.board.piecesUpdate(this.moveIndex);
-  }
-
-  getAllLegalMoves(playerColor = this.turn) {
-    const legalMoves = [];
-    const pieceIds = playerColor === "WHITE" ? this.board.pieceIdsWhite : this.board.pieceIdsBlack;
-    
-    pieceIds.forEach(pieceId => {
-      const piece = this.board.pieces[pieceId];
-      const moves = this.board.piecesTilesMoves[pieceId] || [];
-      const captures = this.board.piecesTilesCaptures[pieceId] || [];
-      
-      moves.forEach(location => {
-        legalMoves.push({ pieceId, location, isCapture: false });
-      });
-      captures.forEach(location => {
-        legalMoves.push({ pieceId, location, isCapture: true });
-      });
-    });
-    
-    return legalMoves;
-  }
-
-  getPieceValue(piece) {
-    if (!piece) return 0;
-    switch (piece.data.type) {
-      case "QUEEN": return 9;
-      case "ROOK": return 5;
-      case "BISHOP": return 3;
-      case "KNIGHT": return 3;
-      case "PAWN": return 1;
-      case "KING": return 100;
-      default: return 0;
+    } catch (error) {
+      console.warn('Candy game sound could not be played.', error);
     }
   }
 
-  makeBotMove() {
-    let legalMoves = this.getAllLegalMoves();
-    if (!legalMoves.length) return null;
-    
-    // Filter out blacklisted moves (moves that consistently fail)
-    legalMoves = legalMoves.filter(move => !MoveAnalytics.isBlacklisted(move.pieceId, move.location));
-    if (!legalMoves.length) return null; // If all moves are blacklisted, use any legal move
-    
-    // Score moves: prioritize captures (especially valuable pieces), then center control
-    let bestMove = null;
-    let bestScore = -Infinity;
-    
-    legalMoves.forEach(move => {
-      let score = 0;
-      const { pieceId, location, isCapture } = move;
-      
-      // Prioritize captures - high value pieces worth more
-      if (isCapture) {
-        const targetPiece = this.board.tileFind(location);
-        score = 100 + this.getPieceValue(targetPiece);
-      }
-      
-      // Bonus for moving toward center (columns D, E and rows 4, 5)
-      const centerBonus = (location.col === "D" || location.col === "E") ? 2 : 0;
-      score += centerBonus + (location.row === "4" || location.row === "5" ? 2 : 0);
-      
-      // Apply learning score - reward good moves, penalize bad ones
-      score += MoveAnalytics.getMoveScore(pieceId, location);
-      
-      // Slight random variation to avoid predictability
-      score += Math.random() * 3;
-      
-      if (score > bestScore) {
-        bestScore = score;
-        bestMove = move;
-      }
-    });
-    
-    const { pieceId, location, isCapture } = bestMove;
-    let capturedPieceId = null;
-    
-    if (isCapture) {
-      const targetPiece = this.board.tileFind(location);
-      if (targetPiece) {
-        capturedPieceId = targetPiece.data.id;
-        this.capture(pieceId, capturedPieceId, location);
-        // Record successful capture as "good"
-        MoveAnalytics.recordMove(pieceId, location, "good");
-      }
-    } else {
-      this.move(pieceId, location);
-      // Record normal move as "neutral"
-      MoveAnalytics.recordMove(pieceId, location, "neutral");
-    }
-    
-    // Store this move as the last bot move for outcome tracking
-    this.lastBotMove = { pieceId, location };
-    
-    return { ...bestMove, capturedPieceId };
+  addEffect(type, x, y, text = '') {
+    const id = Date.now() + Math.random();
+    this.effects.push({ id, type, x, y, text });
+    window.setTimeout(() => {
+      this.effects = this.effects.filter(effect => effect.id !== id);
+      this.render();
+    }, 1200);
+    this.render();
   }
 
-  recordBotMoveOutcome(outcome) {
-    if (this.lastBotMove) {
-      MoveAnalytics.recordMove(this.lastBotMove.pieceId, this.lastBotMove.location, outcome);
-      this.lastBotMove = null;
-    }
+  showPraise(text) {
+    this.praiseText = text;
+    this.render();
+    window.setTimeout(() => {
+      this.praiseText = '';
+      this.render();
+    }, 900);
   }
 
-  activate(location) {
-    const tilePiece = this.board.tileFind(location);
-    
-    // Validate that we're only selecting pieces of the current player
-    if (tilePiece && !this.active && tilePiece.data.player !== this.turn) {
-      this.active = null;
-      this.activePieceOptions = [];
-      return { type: "INVALID" };
-    }
-    
-    if (this.active) {
-      const activePieceId = this.active.data.id;
-      this.active = null;
-      const validatedPosition = this.activePieceOptions.find((option) => option.col === location.col && option.row === location.row);
-      const positionIsValid = !!validatedPosition;
-      this.activePieceOptions = [];
-      const capturePiece = validatedPosition?.capture ? this.board.tileFind(validatedPosition.capture) : tilePiece;
+  showLevelReward(title, subtitle, tone = 'gold') {
+    this.rewardState = { title, subtitle, tone };
+    this.playCandySound(tone === 'platinum' ? 'victory' : 'level');
+    this.render();
 
-      if (capturePiece) {
-        const capturedPieceId = capturePiece.data.id;
-        if (capturedPieceId === activePieceId) {
-          return { type: "CANCEL" };
-        } else if (positionIsValid) {
-          this.capture(activePieceId, capturedPieceId, location);
-          return { type: "CAPTURE", activePieceId, capturedPieceId, captures: [location] };
-        } else if (capturePiece.data.player !== this.turn) {
-          return { type: "CANCEL" };
-        }
-      } else if (positionIsValid) {
-        const castledId = this.move(activePieceId, location);
-        return { type: "MOVE", activePieceId, moves: [location], castledId };
-      } else {
-        return { type: "CANCEL" };
-      }
-    }
-
-    if (tilePiece) {
-      // Validate it's the current player's piece
-      if (tilePiece.data.player !== this.turn) {
-        this.active = null;
-        this.activePieceOptions = [];
-        return { type: "INVALID" };
-      }
-      
-      const tilePieceId = tilePiece.data.id;
-      const moves = this.board.piecesTilesMoves[tilePieceId];
-      const captures = this.board.piecesTilesCaptures[tilePieceId];
-      if (!moves.length && !captures.length) {
-        return { type: "INVALID" };
-      }
-      this.active = tilePiece;
-      this.activePieceOptions = moves.concat(captures);
-      return { type: "TOUCH", captures, moves, activePieceId: tilePieceId };
-    } else {
-      this.activePieceOptions = [];
-      return { type: "CANCEL" };
-    }
+    window.setTimeout(() => {
+      this.rewardState = null;
+      this.render();
+    }, 1700);
   }
 
-  capture(capturingPieceId, capturedPieceId, location) {
-    const captured = this.board.pieces[capturedPieceId];
-    const capturedValue = this.getPieceValue(captured);
-    
-    // If user captures a bot piece, mark the previous bot move as "bad"
-    if (this.lastBotMove && this.turn === "WHITE" && capturedValue > 1) {
-      this.recordBotMoveOutcome("bad");
-    }
-    
-    this.board.pieceCapture(captured);
-    this.move(capturingPieceId, location, true);
-  }
-
-  handleCastling(piece, location) {
-    if (piece.data.type !== "KING" || piece.moves.length ||
-      location.row !== (piece.playerWhite() ? "1" : "8") ||
-      (location.col !== "C" && location.col !== "G")) {
+  handleTileClick(row, col) {
+    if (this.isBusy || this.gameWon) {
       return;
     }
-    return `${location.col === "C" ? "A" : "H"}${location.row}`;
-  }
 
-  move(pieceId, location, capture = false) {
-    const piece = this.board.pieces[pieceId];
-    const castledId = this.handleCastling(piece, location);
-    piece.move(this.moveIndex);
-    if (castledId) {
-      const castled = this.board.pieces[castledId];
-      castled.move(this.moveIndex);
-      this.board.pieceMove(castled, { col: location.col === "C" ? "D" : "F", row: location.row });
-      this.moves.push(`${pieceId}O${location.col}${location.row}`);
-    } else {
-      this.moves.push(`${pieceId}${capture ? "x" : ""}${location.col}${location.row}`);
-    }
-    this.moveIndex++;
-    this.board.pieceMove(piece, location);
-    this.turn = this.turn === "WHITE" ? "BLACK" : "WHITE";
-    this.board.piecesUpdate(this.moveIndex);
-    const state = this.moveResultState();
-    if (!state.moves && !state.captures) {
-      alert(state.stalemate ? "Stalemate!" : `${this.turn === "WHITE" ? "Black" : "White"} Wins!`);
-    }
-    this.saveState();
-    return castledId;
-  }
-
-  moveResultState() {
-    let movesWhite = 0, capturesWhite = 0, movesBlack = 0, capturesBlack = 0;
-    this.board.tileEach(({ row, col }) => {
-      movesWhite += this.board.tilesPiecesWhiteMoves[row][col].length;
-      capturesWhite += this.board.tilesPiecesWhiteCaptures[row][col].length;
-      movesBlack += this.board.tilesPiecesBlackMoves[row][col].length;
-      capturesBlack += this.board.tilesPiecesBlackCaptures[row][col].length;
-    });
-    const activeBlack = this.board.pieceIdsBlack.filter((pieceId) => this.board.piecePositions[pieceId].active).length;
-    const activeWhite = this.board.pieceIdsWhite.filter((pieceId) => this.board.piecePositions[pieceId].active).length;
-    const moves = this.turn === "WHITE" ? movesWhite : movesBlack;
-    const captures = this.turn === "WHITE" ? capturesWhite : capturesBlack;
-    const noMoves = movesWhite + capturesWhite + movesBlack + capturesBlack === 0;
-    const checked = !!this.board[this.turn === "WHITE" ? "checksWhite" : "checksBlack"].length;
-    const onlyKings = activeBlack === 1 && activeWhite === 1;
-    const stalemate = onlyKings || noMoves || ((moves + captures === 0) && !checked);
-    return { turn: this.turn, checked, moves, captures, stalemate };
-  }
-}
-
-class View {
-  element;
-  game;
-  pieces;
-  tiles;
-
-  constructor(element, game, perspective) {
-    this.element = element;
-    this.game = game;
-    this.setPerspective(perspective || this.game.turn);
-    this.tiles = Utils.getInitialBoardTiles(this.element, this.handleTileClick.bind(this));
-    this.pieces = Utils.getInitialBoardPieces(this.element, this.game.board.pieces);
-    this.drawPiecePositions();
-  }
-
-  drawActivePiece(activePieceId) {
-    const { row, col } = this.game.board.piecePositions[activePieceId];
-    this.tiles[row][col].classList.add("highlight-active");
-    this.pieces[activePieceId].classList.add("highlight-active");
-  }
-
-  drawCapturedPiece(capturedPieceId) {
-    const piece = this.pieces[capturedPieceId];
-    const capturedPiece = this.game.board.pieces[capturedPieceId];
-    const isWhite = capturedPiece.playerWhite();
-    const capturedBox = document.getElementById(isWhite ? "captured-white" : "captured-black");
-    
-    // Add a slight delay for animation
-    piece.style.setProperty("--transition-delay", "0s");
-    // Scale it down on the board first
-    piece.style.setProperty("--scale", "0");
-    
-    // After animation completes, move it to the captured box
-    setTimeout(() => {
-      capturedBox.appendChild(piece);
-      piece.style.position = "static";
-      piece.style.removeProperty("--pos-col");
-      piece.style.removeProperty("--pos-row");
-      piece.style.setProperty("--scale", "1");
-    }, 300);
-  }
-
-  drawPiecePositions(moves = [], moveInner = "") {
-    document.body.style.setProperty("--color-background", `var(--color-${this.game.turn.toLowerCase()})`);
-    const other = this.game.turn === "WHITE" ? "turn-black" : "turn-white";
-    const current = this.game.turn === "WHITE" ? "turn-white" : "turn-black";
-    this.element.classList.add(current);
-    this.element.classList.remove(other);
-    if (moves.length) {
-      this.element.classList.add("touching");
-    } else {
-      this.element.classList.remove("touching");
-    }
-
-    const key = (row, col) => `${row}-${col}`;
-    const moveKeys = moves.map(({ row, col }) => key(row, col));
-    this.game.board.tileEach(({ row, col }, piece, pieceMoves, pieceCaptures) => {
-      const tileElement = this.tiles[row][col];
-      const move = moveKeys.includes(key(row, col)) ? `<div class="move"></div>` : "";
-      
-      // Clear tile content but keep highlighting
-      tileElement.innerHTML = move;
-      
-      // Add move and capture indicators (hidden by default in CSS)
-      if (pieceMoves?.length || pieceCaptures?.length) {
-        const movesDiv = document.createElement("div");
-        movesDiv.className = "moves";
-        const capturesDiv = document.createElement("div");
-        capturesDiv.className = "captures";
-        tileElement.appendChild(movesDiv);
-        tileElement.appendChild(capturesDiv);
-      }
-      
-      if (piece) {
-        tileElement.classList.add("occupied");
-        const pieceElement = this.pieces[piece.data.id];
-        pieceElement.style.setProperty("--pos-col", Utils.colToInt(col).toString());
-        pieceElement.style.setProperty("--pos-row", Utils.rowToInt(row).toString());
-        pieceElement.style.setProperty("--scale", "1");
-        const canMove = pieceMoves?.length > 0;
-        const canCapture = pieceCaptures?.length > 0;
-        pieceElement.classList[canMove ? "add" : "remove"]("can-move");
-        pieceElement.classList[canCapture ? "add" : "remove"]("can-capture");
-        pieceElement.classList[!canMove && !canCapture ? "add" : "remove"]("blocked");
-        if (piece.updateShape) {
-          piece.updateShape = false;
-          pieceElement.innerHTML = piece.shape();
-        }
-      } else {
-        tileElement.classList.remove("occupied");
-      }
-    });
-  }
-
-  drawPositions(moves, captures) {
-    moves?.forEach(({ row, col }) => {
-      this.tiles[row][col].classList.add("highlight-move");
-      this.pieces[this.game.board.tileFind({ row, col })?.data.id]?.classList.add("highlight-move");
-    });
-    captures?.forEach(({ row, col, capture }) => {
-      if (capture) {
-        row = capture.row;
-        col = capture.col;
-      }
-      this.tiles[row][col].classList.add("highlight-capture");
-      this.pieces[this.game.board.tileFind({ row, col })?.data.id]?.classList.add("highlight-capture");
-    });
-  }
-
-  drawResetClassNames() {
-    document.querySelectorAll(".highlight-active").forEach((element) => element.classList.remove("highlight-active"));
-    document.querySelectorAll(".highlight-capture").forEach((element) => element.classList.remove("highlight-capture"));
-    document.querySelectorAll(".highlight-move").forEach((element) => element.classList.remove("highlight-move"));
-  }
-
-  handleTileClick(location) {
-    // Prevent moves when it's bot's turn
-    if (this.game.botMode && this.game.botIsBlack && this.game.turn === "BLACK") {
+    if (!this.selected) {
+      this.selected = { row, col };
+      this.message = 'Select a neighboring candy to swap.';
+      this.render();
       return;
     }
-    
-    const { activePieceId, capturedPieceId, moves = [], captures = [], type } = this.game.activate(location);
-    this.drawResetClassNames();
-    if (type === "TOUCH") {
-      const enPassant = captures.find((capture) => !!capture.capture);
-      const passingMoves = enPassant ? moves.concat([enPassant]) : moves;
-      this.drawPiecePositions(passingMoves, this.game.board.pieces[activePieceId].shape());
-    } else {
-      this.drawPiecePositions();
+
+    const selected = this.selected;
+    if (selected.row === row && selected.col === col) {
+      this.selected = null;
+      this.message = 'Selection cleared.';
+      this.render();
+      return;
     }
 
-    if (type === "CANCEL" || type === "INVALID") { return; }
-    if (type === "MOVE" || type === "CAPTURE") {
-      this.updateButtonStates();
-      // After user's move, trigger bot move if enabled
-      if (this.game.botMode && this.game.botIsBlack && this.game.turn === "BLACK") {
-        setTimeout(() => this.makeBotMove(), 1000);
+    if (!this.areAdjacent(selected, { row, col })) {
+      this.selected = { row, col };
+      this.message = 'Choose a nearby candy.';
+      this.render();
+      return;
+    }
+
+    this.swapTiles(selected, { row, col });
+    const matches = this.findMatches();
+
+    if (!matches.length) {
+      this.swapTiles(selected, { row, col });
+      this.selected = null;
+      this.message = 'No match there — try another swap!';
+      this.render();
+      return;
+    }
+
+    this.movesLeft -= 1;
+    this.selected = null;
+    this.resolveMatches(matches);
+  }
+
+  areAdjacent(a, b) {
+    return Math.abs(a.row - b.row) + Math.abs(a.col - b.col) === 1;
+  }
+
+  swapTiles(a, b) {
+    const tmp = this.board[a.row][a.col];
+    this.board[a.row][a.col] = this.board[b.row][b.col];
+    this.board[b.row][b.col] = tmp;
+  }
+
+  findMatches() {
+    const matches = [];
+
+    for (let row = 0; row < this.rows; row++) {
+      let streak = 1;
+      for (let col = 1; col <= this.cols; col++) {
+        const current = this.board[row][col];
+        const previous = this.board[row][col - 1];
+
+        if (current && current === previous) {
+          streak += 1;
+        } else {
+          if (streak >= 3) {
+            const match = [];
+            for (let i = col - streak; i < col; i++) {
+              match.push({ row, col: i });
+            }
+            matches.push(match);
+          }
+          streak = 1;
+        }
       }
-    } else {
-      this.drawActivePiece(activePieceId);
     }
-    if (type === "TOUCH") {
-      this.drawPositions(moves, captures);
-    } else if (type === "CAPTURE") {
-      this.drawCapturedPiece(capturedPieceId);
+
+    for (let col = 0; col < this.cols; col++) {
+      let streak = 1;
+      for (let row = 1; row <= this.rows; row++) {
+        const current = this.board[row];
+        const previous = this.board[row - 1];
+
+        if (current && previous && current[col] && current[col] === previous[col]) {
+          streak += 1;
+        } else {
+          if (streak >= 3) {
+            const match = [];
+            for (let i = row - streak; i < row; i++) {
+              match.push({ row: i, col });
+            }
+            matches.push(match);
+          }
+          streak = 1;
+        }
+      }
     }
+
+    return matches;
   }
 
-  makeBotMove() {
-    if (!this.game.botMode || this.game.turn !== "BLACK") return;
-    
-    const botMove = this.game.makeBotMove();
-    this.game.board.piecesUpdate(this.game.moveIndex);
-    this.drawPiecePositions();
-    this.updateButtonStates();
-    
-    // Handle captured piece display
-    if (botMove && botMove.isCapture && botMove.capturedPieceId) {
-      this.drawCapturedPiece(botMove.capturedPieceId);
-    }
-    
-    // Check game state
-    const state = this.game.moveResultState();
-    if (!state.moves && !state.captures) {
-      setTimeout(() => {
-        alert(state.stalemate ? "Stalemate!" : `${this.game.turn === "WHITE" ? "Black" : "White"} Wins!`);
-      }, 500);
-    }
-  }
+  resolveMatches(matches) {
+    this.isBusy = true;
+    const clearSet = new Set();
 
-  setPerspective(perspective) {
-    const other = perspective === "WHITE" ? "perspective-black" : "perspective-white";
-    const current = perspective === "WHITE" ? "perspective-white" : "perspective-black";
-    this.element.classList.add(current);
-    this.element.classList.remove(other);
-  }
+    matches.forEach(match => {
+      match.forEach(({ row, col }) => clearSet.add(`${row},${col}`));
+    });
 
-  undo() {
-    if (!this.game.canUndo()) return;
-    this.game.undo();
-    
-    // If bot mode is enabled and it's now the bot's turn, undo again to get back to user's turn
-    if (this.game.botMode && this.game.botIsBlack && this.game.turn === "BLACK" && this.game.canUndo()) {
-      this.game.undo();
-    }
-    
-    this.clearActiveSelection();
-    this.syncPiecesWithBoard();
-    this.drawResetClassNames();
-    this.drawPiecePositions();
-    this.updateButtonStates();
-  }
+    this.crushingCells = Array.from(clearSet).map(key => {
+      const [row, col] = key.split(',').map(Number);
+      return { row, col };
+    });
 
-  redo() {
-    if (!this.game.canRedo()) return;
-    this.game.redo();
-    
-    // If bot mode is enabled and it's now the bot's turn, auto-redo the bot's move too
-    if (this.game.botMode && this.game.botIsBlack && this.game.turn === "BLACK" && this.game.canRedo()) {
-      this.game.redo();
-    }
-    
-    this.clearActiveSelection();
-    this.syncPiecesWithBoard();
-    this.drawResetClassNames();
-    this.drawPiecePositions();
-    this.updateButtonStates();
-  }
+    const comboText = clearSet.size >= 7 ? 'Divine!' : clearSet.size >= 5 ? 'Delicious!' : clearSet.size >= 4 ? 'Tasty!' : 'Sweet!';
+    this.playCandySound('match', clearSet.size);
+    this.showPraise(comboText);
+    this.addEffect(clearSet.size >= 6 ? 'color-bomb' : clearSet.size >= 4 ? 'striped' : 'pop', 50, 50, comboText);
+    this.addEffect('cascade-flash', 50, 50);
 
-  clearActiveSelection() {
-    this.active = null;
-    this.activePieceOptions = [];
-  }
+    this.render();
 
-  syncPiecesWithBoard() {
-    // Ensure all pieces are in the correct container (board or captured)
-    const piecesContainer = this.element.querySelector(".pieces");
-    const capturedWhite = document.getElementById("captured-white");
-    const capturedBlack = document.getElementById("captured-black");
+    window.setTimeout(() => {
+      clearSet.forEach(key => {
+        const [row, col] = key.split(',').map(Number);
+        this.board[row][col] = null;
+      });
 
-    for (let pieceId in this.pieces) {
-      const pieceElement = this.pieces[pieceId];
-      const isActive = this.game.board.piecePositions[pieceId].active;
-      const piece = this.game.board.pieces[pieceId];
+      this.score += clearSet.size * 35;
+      this.freshCells = [];
+      this.collapseBoard();
+      this.playCandySound('drop', clearSet.size);
+      this.crushingCells = [];
 
-      if (isActive) {
-        // Piece should be on the board
-        if (!piecesContainer.contains(pieceElement)) {
-          piecesContainer.appendChild(pieceElement);
-          // Reset to absolute positioning for board pieces
-          pieceElement.style.removeProperty("position");
-          pieceElement.style.removeProperty("margin");
-          pieceElement.style.setProperty("--scale", "0");
-          // The CSS will provide the default absolute position
+      if (this.movesLeft <= 0 && this.score < this.getTargetForLevel(this.level)) {
+        this.message = `Level failed! Final score: ${this.score}`;
+      } else if (this.score >= this.getTargetForLevel(this.level)) {
+        this.starCount = 3;
+        if (this.level >= this.maxLevel) {
+          this.gameWon = true;
+          this.message = `You cleared all levels! Final score: ${this.score}`;
+          this.addEffect('sugar-crush', 50, 50, 'Sugar Crush!');
+          this.showLevelReward('ALL LEVELS CLEARED', 'Sweet victory reward unlocked', 'platinum');
+        } else {
+          this.message = `Level ${this.level} cleared! Ready for level ${this.level + 1}.`;
+          this.addEffect('star-burst', 50, 50, 'Level Clear!');
+          this.showLevelReward('LEVEL CLEAR', `Reward unlocked for ${this.getLevelLabel()}`, 'gold');
         }
       } else {
-        // Piece should be in captured box
-        const capturedBox = piece.playerWhite() ? capturedWhite : capturedBlack;
-        if (!capturedBox.contains(pieceElement)) {
-          capturedBox.appendChild(pieceElement);
-          pieceElement.style.position = "static";
-          pieceElement.style.setProperty("--scale", "1");
-          // Remove board positioning variables
-          pieceElement.style.removeProperty("--pos-col");
-          pieceElement.style.removeProperty("--pos-row");
+        this.message = `Level ${this.level} • ${this.getLevelLabel()} - keep going!`;
+      }
+
+      this.isBusy = false;
+      this.render();
+
+      if (this.gameWon) {
+        return;
+      }
+
+      if (this.score >= this.getTargetForLevel(this.level) && this.level < this.maxLevel) {
+        window.setTimeout(() => this.advanceToNextLevel(), 800);
+      }
+    }, 420);
+  }
+
+  advanceToNextLevel() {
+    if (this.gameWon) {
+      return;
+    }
+
+    this.level += 1;
+    this.score = 0;
+    this.movesLeft = this.getMovesForLevel(this.level);
+    this.selected = null;
+    this.starCount = 0;
+    this.candyTypes = this.getCandyPool();
+    this.prepareLevelObstacles();
+    this.fillBoard();
+    this.message = `Level ${this.level} • ${this.getLevelLabel()} mode`;
+    this.render();
+  }
+
+  collapseBoard() {
+    this.freshCells = [];
+
+    for (let col = 0; col < this.cols; col++) {
+      const column = [];
+      for (let row = this.rows - 1; row >= 0; row--) {
+        if (this.board[row][col] !== null) {
+          column.push(this.board[row][col]);
         }
+      }
+
+      while (column.length < this.rows) {
+        const randomCandy = this.getRandomCandy();
+        column.push(randomCandy);
+        this.freshCells.push({ row: this.rows - column.length, col });
+      }
+
+      for (let row = this.rows - 1; row >= 0; row--) {
+        this.board[row][col] = column[this.rows - 1 - row];
       }
     }
   }
 
-  updateButtonStates() {
-    const undoBtn = document.getElementById("undoChessBtn");
-    const redoBtn = document.getElementById("redoChessBtn");
-    if (undoBtn) undoBtn.disabled = !this.game.canUndo();
-    if (redoBtn) redoBtn.disabled = !this.game.canRedo();
-    
-    // Update learning status
-    const totalMoves = Object.keys(MoveAnalytics.moveHistory).length;
-    const statusEl = document.getElementById("botLearningStatus");
-    if (statusEl) {
-      statusEl.textContent = `${totalMoves} moves analyzed`;
+  resetGame() {
+    this.level = 1;
+    this.maxLevel = 5;
+    this.gameWon = false;
+    this.score = 0;
+    this.movesLeft = this.getMovesForLevel(this.level);
+    this.selected = null;
+    this.starCount = 0;
+    this.praiseText = '';
+    this.effects = [];
+    this.rewardState = null;
+    this.message = 'Level 1 • very easy start!';
+    this.candyTypes = this.getCandyPool();
+    this.prepareLevelObstacles();
+    this.fillBoard();
+    this.render();
+  }
+
+  showHint() {
+    if (this.isBusy) {
+      return;
     }
+
+    for (let row = 0; row < this.rows; row++) {
+      for (let col = 0; col < this.cols; col++) {
+        const moves = [
+          { row: row + 1, col },
+          { row: row - 1, col },
+          { row, col: col + 1 },
+          { row, col: col - 1 }
+        ];
+
+        for (const target of moves) {
+          if (target.row < 0 || target.row >= this.rows || target.col < 0 || target.col >= this.cols) {
+            continue;
+          }
+
+          const original = this.board[row][col];
+          const swapTarget = this.board[target.row][target.col];
+          this.board[row][col] = swapTarget;
+          this.board[target.row][target.col] = original;
+
+          const matches = this.findMatches();
+          this.board[row][col] = original;
+          this.board[target.row][target.col] = swapTarget;
+
+          if (matches.length) {
+            this.selected = { row, col };
+            this.message = 'Hint: try swapping this sweet with its neighbor!';
+            this.render();
+            return;
+          }
+        }
+      }
+    }
+
+    this.message = 'No hint available right now — try a new board.';
+    this.render();
   }
 }
 
-let currentChessView = null;
-
-class ChessGame {
-  constructor(containerId) {
-    const container = document.getElementById(containerId);
-    const initialPositions = Utils.getInitialPiecePositions();
-    const game = new Game(Utils.getInitialPieces(), initialPositions, "WHITE");
-    const view = new View(container, game, "WHITE");
-    currentChessView = view;
-    view.updateButtonStates();
-  }
-}
-
-function undoChessMove() {
-  if (currentChessView) {
-    currentChessView.undo();
-  }
-}
-
-function redoChessMove() {
-  if (currentChessView) {
-    currentChessView.redo();
-  }
-}
+window.CandyCrushGame = CandyCrushGame;

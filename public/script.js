@@ -1290,7 +1290,7 @@ function startGame(gameType) {
   } else if (gameType === 'snake') {
     snakeModal.classList.remove('hidden');
     setTimeout(initializeSnakeGame, 100);
-  } else if (gameType === 'chess') {
+  } else if (gameType === 'chess' || gameType === 'candy') {
     chessModal.classList.remove('hidden');
     setTimeout(initializeChessGame, 100);
   }
@@ -1335,9 +1335,9 @@ function initializeChessGame() {
   chessContainer.innerHTML = '';
   
   try {
-    chessGameInstance = new ChessGame('chessContainer');
+    chessGameInstance = new CandyCrushGame('chessContainer');
   } catch (e) {
-    console.error('Error initializing chess game:', e);
+    console.error('Error initializing candy crush game:', e);
     chessContainer.innerHTML = `<p style="color: var(--neon-cyan); text-align: center; padding: 20px;"><strong>Error:</strong> ${e.message || e}</p><p style="color: var(--neon-cyan); text-align: center; padding: 10px; font-size: 12px;">${e.stack || ''}</p>`;
   }
 }
